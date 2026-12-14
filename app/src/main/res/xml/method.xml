@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No subtypes: the keyboard switches its own languages, so the system
+     picker shows one entry, "Keyflux Keyboard". A keyboard without subtypes
+     is taken as supporting every language, which also keeps it in the list
+     on OEM settings screens that filter by the system language. -->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.elyas.multiling.SettingsActivity"
+    android:supportsSwitchingToNextInputMethod="true" />
