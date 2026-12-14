@@ -50,6 +50,11 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         private val SENTENCE_END = setOf(".", "!", "?", "؟", "۔", "\n")
         /** Marks inside a sentence that keep the word sequence going. */
         private val SOFT_PUNCT = setOf(",", "،", "؛", ";", ":")
+        /** Candidates weighed for an auto-correction (the strip shows six). */
+        private const val CANDIDATE_POOL = 12
+        /** The typed word itself, as a candidate, on the likelihood scale:
+         *  about as likely as a dictionary word seen a couple of times. */
+        private const val VERBATIM_LIKELIHOOD = 40
         /** How long a separator waits for a correction the strip has not
          *  shown yet (AOSP waits up to 200 ms); after that, no correction. */
         private const val TARGET_WAIT_MS = 150L
@@ -1761,7 +1766,8 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     /** The dictionary half of the decision (suggestion thread). */
     private fun pickTarget(
         s: WordStore, word: String, cands: List<WordStore.Cand>,
-        conf: Map<Char, Set<Char>>, taps: List<List<Pair<Char, Float>>>
+        conf: Map<Char, Set<Char>>, taps: List<List<Pair<Char, Float>>>,
+        ctx: List<String> = emptyList()
     ): WordStore.Cand? {
         if (cands.isEmpty()) return null
         if (s.contains(word) || s.isLearnedVisible(word) || s.inSession(word) || s.isRevoked(word)) return null
@@ -1769,7 +1775,13 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         // scale: frequency minus the slips it takes to get there
         val readings = HashMap<String, WordStore.Reading>()
         for (c in cands) if (c.word !in readings) readings[c.word] = s.replaceReading(word, c.word, conf, taps)
-        fun lk(c: WordStore.Cand) = c.freq - (readings.getValue(c.word).cost * LIKELIHOOD_PER_EDIT).toInt()
+        // spatial + language, as a decoder scores them: the word's frequency,
+        // what the user's own sequences say about it after the words before,
+        // minus the slips the touches would have to be
+        val bonus = HashMap<String, Int>()
+        for (c in cands) if (c.word !in bonus) bonus[c.word] = s.sequenceBonus(ctx, c.word)
+        fun lk(c: WordStore.Cand) = c.freq + bonus.getValue(c.word) -
+            (readings.getValue(c.word).cost * LIKELIHOOD_PER_EDIT).toInt()
         fun eligible(c: WordStore.Cand): Boolean {
             val r = readings.getValue(c.word)
             if (!c.static || !r.withinLimits || c.word.equals(word, ignoreCase = true)) return false
@@ -1778,14 +1790,15 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         }
         val target = cands.filter { eligible(it) }.maxByOrNull { lk(it) } ?: return null
         val rival = cands.filter { it.word != target.word }.maxByOrNull { lk(it) }
-        if (rival != null) {
-            // log-frequency points: 40 per factor e, so ×2 ≈ 28 and ×10 ≈ 92;
-            // a pure completion (no slip fixed) needs the larger margin
-            val r = readings.getValue(target.word)
-            val need = if (r.cost - r.completion * 2.0f > 0.001f) 28 else 92
-            val gap = lk(target) - lk(rival)
-            if (gap < need) return null
-        }
+        // log-frequency points: 40 per factor e, so ×2 ≈ 28 and ×10 ≈ 92;
+        // a pure completion (no slip fixed) needs the larger margin
+        val r = readings.getValue(target.word)
+        val need = if (r.cost - r.completion * 2.0f > 0.001f) 28 else 92
+        // the word exactly as typed competes too (Fluency's verbatim
+        // candidate): an unknown word is still likelier than a far-fetched
+        // reading of it, so "سټوری" is left alone instead of becoming "سولې"
+        if (lk(target) - VERBATIM_LIKELIHOOD < need) return null
+        if (rival != null && lk(target) - lk(rival) < need) return null
         return target
     }
 
@@ -2692,9 +2705,11 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                     if (bigrams) store.suggestNext(ctx, 4, seeds) else emptyList())
                 else {
                     val known = store.contains(prefix)
-                    val cands = store.suggestSmart(prefix, 6, seeds, conf, taps)
-                    DictResult(known, cands, emptyList(),
-                        if (!known && mayReplace) pickTarget(store, prefix, cands, conf, taps) else null)
+                    // a wider pool decides the correction than the strip shows:
+                    // the likeliest reading need not rank in the strip's top six
+                    val pool = store.suggestSmart(prefix, CANDIDATE_POOL, seeds, conf, taps)
+                    DictResult(known, pool.take(6), emptyList(),
+                        if (!known && mayReplace) pickTarget(store, prefix, pool, conf, taps, ctx) else null)
                 }
             } catch (_: Exception) { return@post }
             suggHandler.post {
@@ -2768,9 +2783,10 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         if (!s.isReady) return null
         val conf = confusion()
         val seeds = seedDictOn
+        val ctx = ArrayList(ctxWords)
         val task = java.util.concurrent.FutureTask {
             if (s.contains(word)) null
-            else pickTarget(s, word, s.suggestSmart(word, 6, seeds, conf, taps), conf, taps)
+            else pickTarget(s, word, s.suggestSmart(word, CANDIDATE_POOL, seeds, conf, taps), conf, taps, ctx)
         }
         if (!suggWorker.postAtFrontOfQueue(task)) return null
         return try {
