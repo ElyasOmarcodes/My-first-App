@@ -36,7 +36,7 @@ object Layouts {
     // characters and no extra yā forms
     /**
      * Persian / Dari: the standard mobile layout (ISIRI 9147 as on Gboard
-     * and AOSP — 11 / 11 / 10 keys, no shift); diacritics and the rarer
+     * and AOSP — 11 / 11 / 10 keys, plus Shift for the diacritics); diacritics and the rarer
      * forms on long-press.
      */
     private val faRows = listOf(
@@ -51,7 +51,7 @@ object Layouts {
             k("م", "»"), k("ک", "ك"), k("گ")
         ),
         listOf(
-            k("ظ"), k("ط"), k("ژ"), k("ز"), k("ر"),
+            shiftKey(1f), k("ظ"), k("ط"), k("ژ"), k("ز"), k("ر"),
             k("ذ"), k("د"), k("پ"), k("و", "ؤ"), k("چ"), delKey(1f)
         )
     )
@@ -59,7 +59,7 @@ object Layouts {
     // ---------------------------------------------------------------- Arabic
     /**
      * Arabic: the standard mobile layout (Arabic 101 as on Gboard and AOSP —
-     * 11 / 11 / 10 keys, no shift); hamza forms and harakat on long-press.
+     * 11 / 11 / 10 keys, plus Shift for the harakat); hamza forms and harakat on long-press.
      */
     private val arRows = listOf(
         listOf(
@@ -73,7 +73,7 @@ object Layouts {
             k("م"), k("ك", "؛"), k("ط")
         ),
         listOf(
-            k("ذ"), k("ء", "ئ", "أ إ آ"), k("ؤ"), k("ر"), k("ى", "ئ"),
+            shiftKey(1f), k("ذ"), k("ء", "ئ", "أ إ آ"), k("ؤ"), k("ر"), k("ى", "ئ"),
             k("ة"), k("و", "ؤ"), k("ز"), k("ظ"), k("د"), delKey(1f)
         )
     )

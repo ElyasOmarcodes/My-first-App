@@ -1,40 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One subtype per keyboard language. Some phones (EMUI and other OEM
-     settings screens) only list keyboards that declare a subtype for the
-     system language or an ASCII-capable one; with Pashto alone, the
-     keyboard was missing from their list and could not be turned on. -->
+<!-- No subtypes: the keyboard switches its own languages, so the system
+     picker shows one entry, "Keyflux Keyboard". A keyboard without subtypes
+     is taken as supporting every language, which also keeps it in the list
+     on OEM settings screens that filter by the system language. -->
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:settingsActivity="com.elyas.multiling.SettingsActivity"
-    android:supportsSwitchingToNextInputMethod="true">
-    <subtype
-        android:label="@string/lang_ps"
-        android:imeSubtypeLocale="ps_AF"
-        android:languageTag="ps-AF"
-        android:imeSubtypeMode="keyboard"
-        android:imeSubtypeExtraValue="lang=ps" />
-    <subtype
-        android:label="@string/lang_fa"
-        android:imeSubtypeLocale="fa_AF"
-        android:languageTag="fa-AF"
-        android:imeSubtypeMode="keyboard"
-        android:imeSubtypeExtraValue="lang=fa" />
-    <subtype
-        android:label="@string/lang_ar"
-        android:imeSubtypeLocale="ar"
-        android:languageTag="ar"
-        android:imeSubtypeMode="keyboard"
-        android:imeSubtypeExtraValue="lang=ar" />
-    <subtype
-        android:label="@string/lang_ur"
-        android:imeSubtypeLocale="ur_PK"
-        android:languageTag="ur-PK"
-        android:imeSubtypeMode="keyboard"
-        android:imeSubtypeExtraValue="lang=ur" />
-    <subtype
-        android:label="@string/lang_en"
-        android:imeSubtypeLocale="en_US"
-        android:languageTag="en-US"
-        android:imeSubtypeMode="keyboard"
-        android:isAsciiCapable="true"
-        android:imeSubtypeExtraValue="lang=en,AsciiCapable" />
-</input-method>
+    android:supportsSwitchingToNextInputMethod="true" />
