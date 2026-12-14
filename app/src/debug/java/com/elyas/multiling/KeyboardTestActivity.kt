@@ -15,6 +15,11 @@ class KeyboardTestActivity : Activity() {
         if (intent.getBooleanExtra("land", false)) {
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
+        // CI shots of one layout: make it the only keyboard language
+        intent.getStringExtra("lang")?.let { code ->
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
+                .edit().putStringSet("languages", setOf(code)).commit()
+        }
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         val root = FrameLayout(this)

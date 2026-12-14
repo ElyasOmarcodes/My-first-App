@@ -128,4 +128,13 @@ for rot in 0 1; do
   fi
 done
 adb shell cmd window user-rotation lock 0 2>/dev/null || adb shell settings put system user_rotation 0
+# each Arabic-script layout on its own
+for lg in ur fa ar; do
+  dismiss
+  adb shell am force-stop "$PKG"
+  adb shell ime set "$IME"
+  sleep 1
+  open KeyboardTestActivity --ez land false --es lang $lg; shot "kb_layout_$lg" 6
+done
+open KeyboardTestActivity --ez land false --es lang ps; sleep 3
 ls -la "$OUT"
