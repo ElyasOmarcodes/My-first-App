@@ -43,8 +43,11 @@ class KeyboardView(context: Context) : View(context) {
     var listener: Listener? = null
 
     private companion object {
-        /** How long a released key takes to fade back. */
-        const val FADE_MS = 130f
+        /** The least time a touch shows: two frames, so that even the
+         *  quickest tap is seen. There is no fade after it. At fifteen keys
+         *  a second a fade leaves several keys lit behind the finger, and
+         *  the keyboard looks late although it is not. */
+        const val MIN_SHOW_MS = 32L
     }
 
     // ------------------------------------------------------------ theming
@@ -169,8 +172,8 @@ class KeyboardView(context: Context) : View(context) {
     private class PlacedKey(val def: KeyDef, val rect: RectF, val displayLabel: String) {
         /** the key's gradient, built once per layout rather than per frame */
         var shader: android.graphics.Shader? = null
-        /** when the finger left, for the fade back to rest */
-        var releasedAt = 0L
+        /** a quick tap stays lit until then, see [MIN_SHOW_MS] */
+        var shownUntil = 0L
     }
 
     private var rows: List<List<KeyDef>> = emptyList()
@@ -225,6 +228,7 @@ class KeyboardView(context: Context) : View(context) {
         val downX: Float,
         val downY: Float
     ) {
+        val downAt = android.os.SystemClock.uptimeMillis()
         var committed = false      // already emitted (rollover flush)
         var longPressFired = false
         var spaceSwiped = false
@@ -382,7 +386,7 @@ class KeyboardView(context: Context) : View(context) {
         canvas.drawColor(lk.bg)
         val radius = lk.radiusDp * density
         val now = android.os.SystemClock.uptimeMillis()
-        var fading = false
+        var lingering = false
         borderPaint.strokeWidth = lk.strokeDp * density
         val inset = lk.strokeDp * density / 2f
         for (pk in placed) {
@@ -431,18 +435,13 @@ class KeyboardView(context: Context) : View(context) {
             canvas.drawRoundRect(r, radius, radius, fillPaint)
             fillPaint.shader = null
 
-            // the touch: full while held, fading out after
-            val press = when {
-                isHeld(pk) -> 1f
-                pk.releasedAt != 0L -> 1f - (now - pk.releasedAt) / FADE_MS
-                else -> 0f
-            }
-            if (press > 0f) {
-                val pc = lk.pressed(fill, label)
-                fillPaint.color = (pc and 0x00FFFFFF) or ((255 * press).toInt().coerceIn(0, 255) shl 24)
+            // the touch: on while held, off the moment the finger leaves
+            val held = isHeld(pk)
+            if (held || now < pk.shownUntil) {
+                fillPaint.color = lk.pressed(fill, label) or (0xFF shl 24)
                 canvas.drawRoundRect(r, radius, radius, fillPaint)
-                if (press < 1f) fading = true
-            } else pk.releasedAt = 0L
+                if (!held) lingering = true
+            }
 
             if (lk.strokeDp > 0f) {
                 borderPaint.color = lk.stroke
@@ -481,7 +480,7 @@ class KeyboardView(context: Context) : View(context) {
         // low-brightness scrim under an open menu (the menu itself is a
         // separate popup window above, so it stays fully bright)
         if (menuDim) canvas.drawColor(0x78000000)
-        if (fading) postInvalidateOnAnimation()
+        if (lingering) postInvalidateOnAnimation()
     }
 
     private val shadowRect = RectF()
@@ -494,7 +493,10 @@ class KeyboardView(context: Context) : View(context) {
         if (litFill(lk) == lk.accent) lk.onAccent else lk.fn.mean or (0xFF shl 24)
 
     private fun isHeld(pk: PlacedKey): Boolean {
-        for (st in pointers.values) if (st.key === pk && !st.cancelled) return true
+        // a letter already typed because the next finger came down is over,
+        // even if its own finger is still on the glass
+        for (st in pointers.values)
+            if (st.key === pk && !st.cancelled && !(st.committed && pk.def.code == 0 && !pk.def.repeatable)) return true
         return false
     }
 
@@ -671,6 +673,8 @@ class KeyboardView(context: Context) : View(context) {
             dismissPreview()
         }
 
+        // the light moves to the new key at once
+        for (pk in placed) pk.shownUntil = 0L
         val key = keyAt(x, y)
         val st = PointerState(id, key, x, y)
         pointers[id] = st
@@ -685,7 +689,10 @@ class KeyboardView(context: Context) : View(context) {
         } else {
             longPressPointerId = id
             handler.postDelayed(longPressRunnable, longPressTimeout)
-            if (look.preview && key.def.code == 0 && key.def.icon == 0) showPreview(key)
+            if (look.preview && key.def.code == 0 && key.def.icon == 0) {
+                showPreview(key)
+                previewPointerId = id
+            } else dismissPreview()
         }
     }
 
@@ -736,7 +743,7 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun onPointerUp(id: Int) {
         val st = pointers.remove(id) ?: return
-        st.key?.releasedAt = android.os.SystemClock.uptimeMillis()
+        if (!st.committed) st.key?.shownUntil = st.downAt + MIN_SHOW_MS
         if (id == longPressPointerId) {
             handler.removeCallbacks(longPressRunnable)
             longPressPointerId = -1
@@ -745,7 +752,8 @@ class KeyboardView(context: Context) : View(context) {
             handler.removeCallbacks(repeatRunnable)
             repeatPointerId = -1
         }
-        dismissPreview()
+        // with two thumbs the next letter may be down already: its preview stays
+        if (id == previewPointerId) dismissPreview()
 
         val key = st.key
         if (gridPopup != null && st.longPressFired) {
@@ -1217,7 +1225,11 @@ class KeyboardView(context: Context) : View(context) {
         previewPopup = popup
     }
 
+    /** The finger whose letter the preview shows. */
+    private var previewPointerId = -1
+
     private fun dismissPreview() {
+        previewPointerId = -1
         previewOn?.let { h -> previewDrawable?.let { h.overlay.remove(it) } }
         previewOn = null
         previewPopup?.dismiss()

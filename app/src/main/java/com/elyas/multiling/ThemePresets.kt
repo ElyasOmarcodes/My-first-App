@@ -82,6 +82,14 @@ object ThemePresets {
      *  touching an existing user's setup. */
     fun bootstrap(context: Context) {
         val p = PreferenceManager.getDefaultSharedPreferences(context)
+        // 1.4.0 gave the dynamic theme wide gaps and very round keys; whoever
+        // still has exactly those gets the new measures, once
+        if (!p.getBoolean("dynamic_fit", false)) {
+            val e = p.edit().putBoolean("dynamic_fit", true)
+            if (p.getString("theme", null) == KbLook.DYNAMIC && p.getInt("key_gap", 0) == 3 && p.getInt("corner_radius", 0) == 10)
+                e.putInt("key_gap", 1).putInt("corner_radius", 3)
+            e.apply()
+        }
         if (p.getBoolean("preset_init", false)) return
         p.edit().putBoolean("preset_init", true).apply()
         if (!p.contains("col_custom") && !p.contains("theme")) {
