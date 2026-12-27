@@ -510,9 +510,10 @@ class KeyboardView(context: Context) : View(context) {
         val icon = if (iconRes != 0) getIcon(iconRes) else null
         val captioned = icon != null && key.icon != 0 && pk.displayLabel.isNotEmpty()
         if (icon != null) {
-            val size = if (captioned) (r.height() * 0.36f).toInt().coerceAtMost((26 * density).toInt())
+            val size = if (captioned) (r.height() * 0.36f).toInt().coerceAtMost((19 * density).toInt())
+                else if (helpMode && key.role != Keys.ROLE_LETTER) (r.height() * 0.36f).toInt().coerceAtMost((21 * density).toInt())
                 else (r.height() * (if (key.role == Keys.ROLE_LETTER && key.code != 0) 0.62f else 0.44f) * scale).toInt()
-            val icy = if (captioned) r.centerY() - r.height() * 0.13f else r.centerY()
+            val icy = if (captioned) r.centerY() - r.height() * 0.11f else r.centerY()
             val l = (cx - size / 2f).toInt(); val t = (icy - size / 2f).toInt()
             icon.setBounds(l, t, l + size, t + size)
             androidx.core.graphics.drawable.DrawableCompat.setTint(icon, color)
@@ -521,7 +522,8 @@ class KeyboardView(context: Context) : View(context) {
         }
         // main label — shrink to fit wide labels (menu keys etc.)
         val ratio = when {
-            captioned -> 0.20f
+            captioned -> 0.17f
+            helpMode -> 0.24f
             key.code != 0 -> 0.36f
             else -> 0.46f
         }
@@ -530,7 +532,7 @@ class KeyboardView(context: Context) : View(context) {
             // size the letter as for a taller row, but keep it inside the key
             base = min(r.height() * 0.68f, max(base, minLabelRowDp * density * ratio))
         }
-        var size = if (captioned) min(base, 11.5f * density) else base * scale
+        var size = if (captioned) min(base, 10.5f * density) else base * scale
         textPaint.textSize = size
         val maxW = r.width() * 0.9f
         val measured = textPaint.measureText(pk.displayLabel)
@@ -538,8 +540,9 @@ class KeyboardView(context: Context) : View(context) {
             size *= maxW / measured
             textPaint.textSize = size
         }
-        textPaint.color = color
-        val mid = if (captioned) r.centerY() + r.height() * 0.27f else r.centerY()
+        // the caption steps back behind the icon
+        textPaint.color = if (captioned) androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0xC8) else color
+        val mid = if (captioned) r.centerY() + r.height() * 0.24f else r.centerY()
         canvas.drawText(pk.displayLabel, cx, mid - (textPaint.descent() + textPaint.ascent()) / 2, textPaint)
     }
 
@@ -646,6 +649,11 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun onPointerDown(id: Int, x: Float, y: Float) {
+        if (helpPopup != null) {
+            dismissHelp()
+            pointers[id] = PointerState(id, null, x, y)
+            return
+        }
         // a tap outside an open (tap-mode) grid menu just dismisses it
         if (gridPopup != null && longPressPointerId == -1) {
             dismissGridPopup()
@@ -688,7 +696,9 @@ class KeyboardView(context: Context) : View(context) {
             handler.postDelayed(repeatRunnable, 400)
         } else {
             longPressPointerId = id
-            handler.postDelayed(longPressRunnable, longPressTimeout)
+            // a slow tap must still do its work: the help waits longer
+            val wait = if (helpMode && KeyHelp.has(key.def.code)) max(longPressTimeout, 450L) else longPressTimeout
+            handler.postDelayed(longPressRunnable, wait)
             if (look.preview && key.def.code == 0 && key.def.icon == 0) {
                 showPreview(key)
                 previewPointerId = id
@@ -860,6 +870,11 @@ class KeyboardView(context: Context) : View(context) {
         val key = st.key ?: return
         if (st.cancelled || st.committed || st.spaceSwiped) return
 
+        if (helpMode && KeyHelp.has(key.def.code)) {
+            st.longPressFired = true
+            showHelp(key.def.code)
+            return
+        }
         if (key.def.code == Keys.SPACE) {
             st.longPressFired = true
             longPressPointerId = id // keep tracking this pointer for the menu
@@ -1063,6 +1078,42 @@ class KeyboardView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** The control page is up: its lesser-known keys explain themselves when
+     *  held, and its faces are drawn smaller. */
+    var helpMode = false
+    private var helpPopup: PopupWindow? = null
+
+    private fun showHelp(code: Int) {
+        dismissPopups()
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        // as tall as the keys allow; it may reach over the strip, not further
+        val room = height - paddingBottom + 36 * density
+        val scene = ((room / density) - 118f).coerceIn(84f, 128f)
+        val card = KeyHelp.card(context, look, code, scene) { dismissHelp() } ?: return
+        val w = min(width - 24 * density, 340 * density).toInt()
+        card.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val h = card.measuredHeight
+        val popup = PopupWindow(card, w, h, false)
+        popup.isClippingEnabled = false
+        popup.isTouchable = true
+        popup.animationStyle = android.R.style.Animation_Dialog
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        val y = loc[1] + max(-36 * density, (height - paddingBottom - h) / 2f)
+        popup.showAtLocation(this, Gravity.NO_GRAVITY, loc[0] + (width - w) / 2, y.toInt())
+        helpPopup = popup
+        menuDim = true
+        invalidate()
+    }
+
+    private fun dismissHelp() {
+        val p = helpPopup ?: return
+        helpPopup = null
+        p.dismiss()
+        menuDim = false
+        invalidate()
+    }
+
     /** True while a grid menu is open: the keys behind it are darkened. */
     private var menuDim = false
 
@@ -1247,6 +1298,7 @@ class KeyboardView(context: Context) : View(context) {
         dismissPreview()
         dismissAltPopup()
         dismissGridPopup()
+        dismissHelp()
     }
 
     override fun onDetachedFromWindow() {

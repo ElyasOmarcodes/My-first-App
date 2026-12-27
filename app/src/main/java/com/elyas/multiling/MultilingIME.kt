@@ -1277,6 +1277,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         // fractional so a live resize keeps sub-dp precision
         kv.keyHeightDpF = keyHeightExact * lettersUnits / modeUnits
 
+        kv.helpMode = mode == Mode.EDIT
         kv.shiftState = if (mode == Mode.EDIT) (if (selectMode) 2 else 0) else shift
         kv.setKeyboard(rows, displayFor(rows))
         // the nav gap belongs to whichever view is now bottom-most
@@ -2377,7 +2378,9 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         val text: String,
         val style: Int,
         val isClip: Boolean = false,
-        val isAutoText: Boolean = false
+        val isAutoText: Boolean = false,
+        /** How well it fits what was typed, 0…1; see [SuggTint]. */
+        val match: Float = 0f
     )
 
     /** What the dictionary said about one typed word (worker thread). */
@@ -2537,26 +2540,28 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         val STYLE_NORMAL = 0
         val STYLE_ACCENT = 1
         val STYLE_TYPED = 2
+        val best = reading?.cands?.firstOrNull()?.score ?: 0f
 
         if (prefix.isEmpty()) {
             clip?.let { items.add(SuggItem(it, STYLE_ACCENT, isClip = true)) }
-            for (w in r.next) items.add(SuggItem(w, STYLE_NORMAL))
+            r.next.forEachIndexed { i, w -> items.add(SuggItem(w, STYLE_NORMAL, match = SuggTint.ranked(i))) }
         } else if (reading?.known == true && target == null) {
             // the typed word is itself a valid word: highlight IT and never
             // auto-replace it; similar words are only tappable extras
-            items.add(SuggItem(prefix, STYLE_ACCENT))
+            items.add(SuggItem(prefix, STYLE_ACCENT, match = 1f))
             for (e in autos) items.add(SuggItem(e, STYLE_NORMAL, isAutoText = true))
-            for (c in reading.cands) items.add(SuggItem(c.word, STYLE_NORMAL))
+            for (c in reading.cands) items.add(SuggItem(c.word, STYLE_NORMAL, match = SuggTint.match(c.score, best, false)))
         } else {
-            // unknown word: the word space would put in its place leads in
-            // blue; with no confident target nothing is blue and space keeps
-            // what was typed. The typed word stays available (long-press to
-            // save it).
+            // unknown word: the word space would put in its place leads, in
+            // bold. With no confident target nothing is bold and space keeps
+            // what was typed; the best guess still wears the full colour.
+            // The typed word stays available (long-press to save it).
             items.add(SuggItem(prefix, STYLE_TYPED))
-            for (e in autos) items.add(SuggItem(e, STYLE_ACCENT, isAutoText = true))
-            target?.let { items.add(SuggItem(recaseLike(prefix, it.word), STYLE_ACCENT)) }
-            for (c in reading?.cands.orEmpty()) {
-                if (c.word != target?.word) items.add(SuggItem(c.word, STYLE_NORMAL))
+            for (e in autos) items.add(SuggItem(e, STYLE_ACCENT, isAutoText = true, match = 1f))
+            target?.let { items.add(SuggItem(recaseLike(prefix, it.word), STYLE_ACCENT, match = 1f)) }
+            reading?.cands.orEmpty().forEachIndexed { i, c ->
+                if (c.word != target?.word) items.add(SuggItem(c.word, STYLE_NORMAL,
+                    match = SuggTint.match(c.score, best, i == 0 && target == null)))
             }
         }
 
@@ -2585,7 +2590,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 item.isAutoText -> text.replace(Regex("\\s*\\n\\s*"), " ")
                 else -> text
             }
-            tv.setTextColor(kv.look.text)
+            tv.setTextColor(SuggTint.color(kv.look, item.match))
             if (isClip) {
                 // rounded pill with an accent stroke and soft glow fill
                 val pill = android.graphics.drawable.GradientDrawable()

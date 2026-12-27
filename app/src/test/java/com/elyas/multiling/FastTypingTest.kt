@@ -21,6 +21,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
 class FastTypingTest {
     private val typed = StringBuilder()
+    private val codes = ArrayList<Int>()
     private lateinit var kv: KeyboardView
     private lateinit var boxes: List<SpatialModel.KeyBox>
 
@@ -29,7 +30,9 @@ class FastTypingTest {
         kv = KeyboardView(a)
         kv.listener = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader,
             arrayOf(KeyboardView.Listener::class.java)) { _, m, args ->
-            if (m.name == "onChar") typed.append(args[0]); null
+            if (m.name == "onChar") typed.append(args[0])
+            if (m.name == "onSpecial") codes.add(args[0] as Int)
+            null
         } as KeyboardView.Listener
         val rows = Layouts.PASHTO.rows
         kv.setKeyboard(rows, rows.map { r -> r.map { it.label } })
@@ -84,6 +87,34 @@ class FastTypingTest {
         send(MotionEvent.ACTION_UP, 1 to b)
         assertEquals(0, lit(rest))
         assertEquals("${a.ch}${b.ch}", typed.toString())
+    }
+
+    /** Holding a control key explains it and does nothing else. */
+    @Test fun controlKeysExplainThemselves() {
+        start()
+        val rows = Layouts.editPanel(kv.context)
+        kv.helpMode = true
+        kv.setKeyboard(rows, rows.map { r -> r.map { it.label } })
+        val h = kv.height / 3f; val w = kv.width / 5f
+        fun key(row: Int, col: Int) = SpatialModel.KeyBox('x', w * (col + 0.5f), h * (row + 0.5f), 1f, 1f)
+        val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        fun hold(b: SpatialModel.KeyBox, ms: Long) {
+            send(MotionEvent.ACTION_DOWN, 0 to b)
+            looper.idleFor(ms, java.util.concurrent.TimeUnit.MILLISECONDS)
+            send(MotionEvent.ACTION_UP, 0 to b)
+        }
+        fun open() = org.robolectric.util.ReflectionHelpers.getField<Any?>(kv, "helpPopup") != null
+        hold(key(1, 0), 300)
+        assertEquals("a slow tap still works", listOf(Keys.TAB), codes)
+        hold(key(2, 1), 700)
+        assertTrue("the card opens and stays", open())
+        assertEquals("the key itself did nothing", listOf(Keys.TAB), codes)
+        hold(key(0, 0), 50)
+        assertTrue("any tap closes it", !open())
+        assertEquals("that tap does nothing else", listOf(Keys.TAB), codes)
+        for ((r, c) in listOf(0 to 0, 0 to 1, 0 to 3, 1 to 2, 1 to 4, 2 to 0, 2 to 3)) {
+            hold(key(r, c), 700); assertTrue("$r $c", open()); hold(key(0, 0), 50)
+        }
     }
 
     @Test fun oldDynamicMeasuresAreRenewedOnce() {

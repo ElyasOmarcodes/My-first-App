@@ -161,6 +161,36 @@ class ScreensTest {
 
     @Test @Config(qualifiers = "+night") fun dynNight() { dynamicPrefs("app_color" to "teal"); clips(); pages("dyn_night") }
 
+    /** The help cards of the control page, each at three moments. */
+    @Test fun helpCards() {
+        if (!wanted("help_cards")) return
+        dynamicPrefs()
+        val c = android.view.ContextThemeWrapper(AppLocale.wrap(app), androidx.appcompat.R.style.Theme_AppCompat_DayNight)
+        val look = KbLook.from(c, PreferenceManager.getDefaultSharedPreferences(app))
+        for ((n, code) in listOf("home" to Keys.HOME, "end" to Keys.END, "tab" to Keys.TAB, "esc" to Keys.ESC, "select" to Keys.SHIFT,
+            "all" to Keys.SELECT_ALL, "copy" to Keys.COPY, "cut" to Keys.CUT, "paste" to Keys.PASTE, "undo" to Keys.UNDO, "redo" to Keys.REDO)) {
+            val v = KeyHelp.card(c, look, code, 120f) {} as android.widget.LinearLayout
+            val demo = v.getChildAt(1) as KeyHelp.DemoView
+            val steps = KeyHelp.demo(c, code)!!.steps
+            v.measure(View.MeasureSpec.makeMeasureSpec(890, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, 0))
+            v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+            val last = steps.dropLast(1).sumOf { it.ms }
+            for ((i, t) in listOf(400, last + 230, last + 1500).withIndex()) { demo.at = t.toLong(); save("help_${n}_$i", v) }
+        }
+    }
+
+    /** The strip while typing: (language, typed letters). */
+    private fun strips(name: String) = kb(name, *listOf("پوهنتن", "کتاب", "وروت").mapIndexed { i, w ->
+        "$i" to { k: Kb ->
+            repeat(12) { k.ime.onSpecial(Keys.DELETE) }
+            for (c in w) k.ime.onChar(c.toString())
+        }
+    }.toTypedArray(), wait = 2500)
+
+    @Test fun stripDay() { dynamicPrefs("app_color" to "amber"); strips("strip_day") }
+    @Test @Config(qualifiers = "+night") fun stripNight() { dynamicPrefs(); strips("strip_night") }
+    @Test fun stripClassic() { prefs(); ThemePresets.bootstrap(app); strips("strip_classic") }
+
     @Test fun dynColours() {
         for (c in AppColor.PRESETS) { dynamicPrefs("app_color" to c.id); kb("col_${c.id}", "keys" to {}) }
     }
