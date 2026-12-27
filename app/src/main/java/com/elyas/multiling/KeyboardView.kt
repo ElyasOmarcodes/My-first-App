@@ -167,6 +167,9 @@ class KeyboardView(context: Context) : View(context) {
     var spaceSwipeEnabled: Boolean = true
     var longPressTimeout: Long = 200
     var shiftState: Int = 0 // 0 off, 1 once, 2 locked
+    /** Shift is on because a sentence begins, not because it was pressed:
+     *  the letters show it, the key itself stays as it is. */
+    var shiftAuto = false
 
     private val density = resources.displayMetrics.density
 
@@ -497,7 +500,7 @@ class KeyboardView(context: Context) : View(context) {
                 else -> lk.hint
             }
             // shift on: the key is inverted, which reads as "on" in every theme
-            val lit = key.code == Keys.SHIFT && shiftState > 0
+            val lit = key.code == Keys.SHIFT && shiftState > 0 && !shiftAuto
             if (lk.shadowDp > 0f && android.graphics.Color.alpha(fill.c1) > 200) {
                 fillPaint.shader = null
                 fillPaint.color = lk.shadow

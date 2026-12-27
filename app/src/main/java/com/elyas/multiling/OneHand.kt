@@ -24,6 +24,7 @@ class OneHandFrame(c: Context, private val board: View,
         const val LEFT = "left"
         const val RIGHT = "right"
         const val WIDTH = 82
+        private const val GLIDE_MS = 340L
     }
 
     private val side = LinearLayout(c)
@@ -52,7 +53,38 @@ class OneHandFrame(c: Context, private val board: View,
         addView(side, LayoutParams(0, LayoutParams.MATCH_PARENT))
     }
 
+    /** The keyboard glides from where it was to its new place. */
+    private fun glide() {
+        if (!isLaidOut || board.width == 0) return
+        val from = board.x
+        val fromW = board.width
+        val v = viewTreeObserver
+        v.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                (if (v.isAlive) v else viewTreeObserver).removeOnPreDrawListener(this)
+                if (board.width == 0) return true
+                val ease = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+                board.animate().cancel()
+                board.pivotX = 0f
+                board.scaleX = fromW.toFloat() / board.width
+                board.translationX = from - board.left
+                board.animate().translationX(0f).scaleX(1f).setDuration(GLIDE_MS).setInterpolator(ease)
+                    .withLayer().start()
+                if (at != OFF) {
+                    // the buttons come in from the edge the keyboard left
+                    side.animate().cancel()
+                    side.alpha = 0f
+                    side.translationX = (if (at == RIGHT) -0.5f else 0.5f) * side.width
+                    side.animate().alpha(1f).translationX(0f).setStartDelay(GLIDE_MS / 4)
+                        .setDuration(GLIDE_MS * 3 / 4).setInterpolator(ease).start()
+                }
+                return true
+            }
+        })
+    }
+
     fun set(where: String, widthPercent: Int, look: KbLook) {
+        if (where != at) glide()
         at = where
         percent = widthPercent.coerceIn(65, 95)
         setBackgroundColor(look.bg)

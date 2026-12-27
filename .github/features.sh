@@ -44,30 +44,30 @@ use() { # use <keyboard>: until it really is the one in use
 restart() { adb shell am force-stop "$PKG"; sleep 3; adb shell ime enable "$IME" >/dev/null; use "${1:-$IME}"; }
 inuse() { echo "($1 with $(adb shell settings get secure default_input_method))"; }
 
-# held delete, ours and Google's, on the same text: 90 words of ten letters
-W=$(printf 'abcdefghij_%.0s' $(seq 1 90))
-GB=com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME
-for kb in "$IME"; do   # add "$GB" to compare with Gboard
-  for ms in 1000 2000 3000 4000 6000; do
-    restart "$kb"
-    open KeyboardTestActivity --es text "$W"; sleep 5
-    adb shell input swipe 1035 2000 1035 2000 $ms; sleep 1
-    adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
-    left=$(adb shell cat /sdcard/u.xml | grep -oE '<node[^>]*EditText' | grep -oE ' text="[^"]*"' | head -1 | sed 's/^ text="//; s/"$//')
-    echo "held $ms ms: $((990 - ${#left})) of 990 characters gone ${kb##*.}"
-  done
-  inuse delete
-  shot "f4_after_delete_${kb##*.}" 1
-done
-
+# the control page: Select, then the arrows; the selected part is copied and
+# pasted at the end, so the text itself says what had been selected
 restart
-open KeyboardTestActivity; sleep 5
-adb shell input tap 270 1490;               shot f5_control 1.5
-adb shell input tap 90 2170;                shot f6_back_to_letters 1.5
-adb shell input swipe 90 2170 90 2170 900;  shot f7_after_menu 1.5
+open KeyboardTestActivity --es text "$(printf 'word_%.0s' $(seq 1 30))"; sleep 6
+adb shell input tap 270 1490; sleep 1.5
+adb shell input tap 125 1990; sleep 1              # Select
+for i in 1 2 3 4; do adb shell input tap 330 1810; sleep 0.4; done   # left x4
+shot g1_select_left 1
+adb shell input tap 540 1625; sleep 1              # up: one line more
+shot g2_select_up 1
+fields "before cut"
+adb shell input tap 965 1810; sleep 1              # Cut
+fields "after cut"
+adb shell input tap 95 2170; sleep 0.8             # back to the letters
+shot g3_letters 0.5
+
+# one hand to the other, caught on the way
 adb shell run-as "$PKG" sh -c "'sed -i \"s#</map>#<string name=\\\"one_hand\\\">right</string></map>#\" shared_prefs/${PKG}_preferences.xml'"
 restart
-open KeyboardTestActivity;                  shot f8_one_hand 6; inuse one-hand
+open KeyboardTestActivity;                  sleep 6; inuse one-hand
+adb shell screenrecord --time-limit 5 /sdcard/glide.mp4 & sleep 1.5
+adb shell input tap 95 1923; wait
+adb pull /sdcard/glide.mp4 "$OUT/glide.mp4" >/dev/null 2>&1
+shot f8_other_hand 1
 adb shell run-as "$PKG" cat "shared_prefs/${PKG}_preferences.xml" | grep one_hand
 adb shell run-as "$PKG" cp /data/local/tmp/hk_prefs.xml "shared_prefs/${PKG}_preferences.xml"
 for try in 1 2 3; do

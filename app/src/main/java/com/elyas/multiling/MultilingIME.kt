@@ -96,6 +96,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
      *  corner key of every page leads back along them. */
     private val trail = ArrayList<Mode>()
     private var shift = 0 // 0 off, 1 once, 2 locked
+    private var shiftAuto = false // it was the start of a sentence, not a finger
     private var selectMode = false // edit panel: arrows extend the selection
     private var lastShiftTime = 0L
     private var lastSpaceTime = 0L
@@ -898,6 +899,8 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
         if (!restarting) hideFill()
+        selLo = minOf(info?.initialSelStart ?: -1, info?.initialSelEnd ?: -1)
+        selHi = maxOf(info?.initialSelStart ?: -1, info?.initialSelEnd ?: -1)
         ownSels.clear()
         knownSel = info?.initialSelEnd?.takeIf { it >= 0 && it == info.initialSelStart } ?: -1
         // the back dispatcher is rebuilt with the input connection, so the
@@ -970,7 +973,8 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         if (mode != Mode.EDIT) { mode = base; trail.clear() }
         else if (!restarting) { trail.clear(); if (base != Mode.LETTERS) trail.add(base) }
         shift = 0
-        selectMode = false
+        // some apps restart the input whenever the selection changes
+        if (!restarting || mode != Mode.EDIT) selectMode = false
         wordBuffer.setLength(0)
         wordTaps.clear()
         wordTapAlts.clear()
@@ -1025,6 +1029,8 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         super.onUpdateSelection(
             oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd
         )
+        selLo = minOf(newSelStart, newSelEnd)
+        selHi = maxOf(newSelStart, newSelEnd)
         if (newSelStart == newSelEnd && ownSels.isNotEmpty() && ownSels.contains(newSelEnd)) {
             // the cursor landed where one of our own letters put it: the word
             // buffer is already right, so skip the round trip to the app
@@ -1414,8 +1420,9 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     private fun buildEditBottomRow(): List<KeyDef> {
         return listOf(
             backKey(),
-            KeyDef(getString(R.string.ctl_undo), code = Keys.UNDO, width = 3f, icon = R.drawable.ic_key_undo),
-            KeyDef(getString(R.string.ctl_redo), code = Keys.REDO, width = 3f, icon = R.drawable.ic_key_redo),
+            KeyDef(getString(R.string.ctl_undo), code = Keys.UNDO, width = 2f, icon = R.drawable.ic_key_undo),
+            KeyDef(getString(R.string.a11y_space), code = Keys.SPACE, width = 2f, icon = R.drawable.ic_m_space),
+            KeyDef(getString(R.string.ctl_redo), code = Keys.REDO, width = 2f, icon = R.drawable.ic_key_redo),
             KeyDef(enterLabel(), null, listOf(SHIFT_ENTER), code = Keys.ENTER, width = 1.5f, hint = SHIFT_ENTER)
         )
     }
@@ -1560,7 +1567,9 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
 
         kv.helpMode = mode == Mode.EDIT
         kv.shiftState = if (mode == Mode.EDIT) (if (selectMode) 2 else 0) else shift
+        kv.shiftAuto = shiftAuto && shift == 1 && mode != Mode.EDIT
         kv.setKeyboard(rows, displayFor(rows))
+        refreshActions()
         // the nav gap belongs to whichever view is now bottom-most
         applyBottomGap()
     }
@@ -1935,6 +1944,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 feedback()
                 if (mode == Mode.EDIT) {
                     selectMode = !selectMode
+                    selAnchor = -1
                     rebuildKeyboard()
                     return
                 }
@@ -1946,6 +1956,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                     else -> 0
                 }
                 lastShiftTime = now
+                shiftAuto = false
                 rebuildKeyboard()
             }
             Keys.DELETE -> {
@@ -2253,6 +2264,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
      * newline heuristic in fields that don't support text extraction.
      */
     private fun arrowVertical(up: Boolean) {
+        if (mode == Mode.EDIT && selectMode) { selectVertical(up); return }
         val posBefore = cursorPos()
         sendArrow(if (up) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN)
         if (posBefore == null) {
@@ -2289,13 +2301,33 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
 
     private fun sendLineEnd() = moveToLineEdge(end = true)
 
+    /** In select mode the jump takes the rest of the line in. */
+    private fun selectToLineEdge(end: Boolean) {
+        val ic = currentInputConnection ?: return
+        val (anchor, head) = selection()
+            ?: run { sendShifted(if (end != isRtlLine()) KeyEvent.KEYCODE_MOVE_END else KeyEvent.KEYCODE_MOVE_HOME); return }
+        try {
+            val own = ic.getSelectedText(0)?.toString() ?: ""
+            val to = if (end) {
+                val rest = (if (head < anchor) own else "") + (ic.getTextAfterCursor(4000, 0) ?: "")
+                head + rest.substringBefore('\n').length
+            } else {
+                val rest = "${ic.getTextBeforeCursor(4000, 0) ?: ""}" + (if (head > anchor) own else "")
+                head - rest.substringAfterLast('\n').length
+            }
+            ic.setSelection(anchor, to)
+        } catch (_: Exception) {
+        }
+    }
+
     private fun moveToLineEdge(end: Boolean) {
+        if (mode == Mode.EDIT && selectMode) { selectToLineEdge(end); return }
         val ic = currentInputConnection ?: return
         val et = try {
             ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
         } catch (_: Exception) { null }
         val text = et?.text
-        if (text != null && et.selectionStart >= 0 && et.selectionEnd <= text.length) {
+        if (text != null && et.selectionStart in 0..text.length && et.selectionEnd in 0..text.length) {
             var target = et.selectionEnd
             if (end) {
                 while (target < text.length && text[target] != '\n') target++
@@ -2303,12 +2335,8 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 while (target > 0 && text[target - 1] != '\n') target--
             }
             val abs = et.startOffset + target
-            // in edit-panel select mode the jump extends the selection
-            val anchor = if (mode == Mode.EDIT && selectMode) {
-                et.startOffset + et.selectionStart
-            } else abs
             try {
-                ic.setSelection(anchor, abs)
+                ic.setSelection(abs, abs)
                 return
             } catch (_: Exception) {
             }
@@ -2365,13 +2393,105 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         return after?.contains('\n') == true
     }
 
-    private fun sendArrow(keyCode: Int) {
+    /** The selection as the app last reported it; -1 = unknown. */
+    private var selLo = -1
+    private var selHi = -1
+    /** The end of the selection that stays put while the arrows move the
+     *  other one; -1 until the first arrow. Apps report a selection by its
+     *  lower and upper end, so which one moves is remembered here. */
+    private var selAnchor = -1
+    private var selectingLine = false
+
+    /** The fixed and the moving end of the selection, or null if the app
+     *  does not say where the cursor is. */
+    private fun selection(): Pair<Int, Int>? {
+        val et = try {
+            currentInputConnection?.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
+        } catch (_: Exception) { null }
+        var lo = selLo
+        var hi = selHi
+        if (et != null && et.selectionStart >= 0 && et.selectionEnd >= 0) {
+            lo = et.startOffset + minOf(et.selectionStart, et.selectionEnd)
+            hi = et.startOffset + maxOf(et.selectionStart, et.selectionEnd)
+        }
+        if (lo < 0 || hi < 0) return null
+        if (selAnchor != lo && selAnchor != hi) selAnchor = lo
+        return selAnchor to (if (selAnchor == lo) hi else lo)
+    }
+
+    /**
+     * Take in one more character. The selection is set outright: a text
+     * field heeds Shift only as a key that is held down, not as a flag on
+     * the arrow, and some apps heed neither.
+     */
+    private fun selectHorizontal(left: Boolean): Boolean {
+        val ic = currentInputConnection ?: return true
+        val (anchor, head) = selection() ?: return false
+        // in a line written from the right, left is onwards
+        val onwards = left == isRtlLine()
+        return try {
+            val beyond = if (onwards) head >= anchor else head <= anchor
+            val near = when {
+                !beyond -> ic.getSelectedText(0)
+                onwards -> ic.getTextAfterCursor(32, 0)
+                else -> ic.getTextBeforeCursor(32, 0)
+            }?.toString() ?: return false
+            if (near.isEmpty()) return true
+            val b = java.text.BreakIterator.getCharacterInstance()
+            b.setText(near)
+            val n = if (onwards) b.next() else near.length - b.preceding(near.length)
+            ic.setSelection(anchor, if (onwards) head + n else head - n)
+        } catch (_: Exception) { false }
+    }
+
+    /** Only the app knows its lines: the cursor goes up or down alone, and
+     *  the selection is then drawn to where it arrived. */
+    private fun selectVertical(up: Boolean) {
+        val key = if (up) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
+        if (selectingLine) return
         val ic = currentInputConnection ?: return
+        val kv = keyboardView ?: return
+        val (anchor, head) = selection() ?: run { sendShifted(key); return }
+        if (anchor != head) ic.setSelection(head, head)
+        sendDownUpKeyEvents(key)
+        selectingLine = true
+        kv.postDelayed({
+            selectingLine = false
+            val now = currentInputConnection ?: return@postDelayed
+            val at = cursorPos()
+            var to = at ?: head
+            if (to == head) {
+                // the first or last line: take the rest of it
+                val rest = try {
+                    (if (up) now.getTextBeforeCursor(4000, 0) else now.getTextAfterCursor(4000, 0))?.toString()
+                } catch (_: Exception) { null } ?: ""
+                to += if (up) -rest.substringAfterLast('\n').length else rest.substringBefore('\n').length
+            }
+            selAnchor = anchor
+            now.setSelection(anchor, to)
+        }, 70)
+    }
+
+    /** For apps that do not say where the cursor is: the arrow with a Shift
+     *  key held down around it. */
+    private fun sendShifted(keyCode: Int) {
+        val ic = currentInputConnection ?: return
+        val now = SystemClock.uptimeMillis()
+        val meta = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, 0, meta))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, meta))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0))
+    }
+
+    private fun sendArrow(keyCode: Int) {
         if (mode == Mode.EDIT && selectMode) {
-            val now = SystemClock.uptimeMillis()
-            val meta = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
-            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, meta))
-            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
+            val done = when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> selectHorizontal(left = true)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> selectHorizontal(left = false)
+                else -> false
+            }
+            if (!done) sendShifted(keyCode)
         } else {
             sendDownUpKeyEvents(keyCode)
         }
@@ -2762,6 +2882,14 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     private fun buildSuggestions() {
         val bar = suggestionBar ?: return
         val gen = ++suggGen
+        if (mode == Mode.EDIT) {
+            // the control page moves the cursor through many words: its strip
+            // keeps still, with its own icon lit
+            bestFor = null
+            bestReading = null
+            refreshActions()
+            return
+        }
         if (!suggestionsOn || isPasswordField || mode == Mode.EMOJI_SEARCH) {
             // in emoji search the query lives in the panel's own field, so the
             // strip stays empty instead of showing word suggestions for it;
@@ -2808,8 +2936,56 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     }
 
     /** The quick-action icons, spread over the whole strip. */
-    private fun showActionRow(bar: LinearLayout, kv: KeyboardView) {
+    private class Action(val view: android.widget.ImageView, val icon: Int, val code: Int) { var lit: Boolean? = null; var look: KbLook? = null }
+    private val actionViews = ArrayList<Action>()
+    private var chipsUp = false
+
+    private fun actionLit(code: Int) = when (code) {
+        Keys.RESIZE -> resizeMode
+        Keys.EDIT_PANEL -> mode == Mode.EDIT
+        Keys.CLIPBOARD -> mode == Mode.CLIPBOARD
+        Keys.NUMPAD -> mode == Mode.NUMPAD
+        Keys.EMOJI -> mode == Mode.EMOJI || mode == Mode.KAOMOJI
+        else -> false
+    }
+
+    /**
+     * Light the icon of the page that is open, there and then. Left to the
+     * next round of suggestions it came late whenever the dictionary was
+     * busy, and not at all while words filled the strip.
+     */
+    private fun refreshActions() {
+        val bar = suggestionBar ?: return
+        val kv = keyboardView ?: return
+        val up = actionViews.isNotEmpty() && actionViews[0].view.parent === bar
+        if (up) paintActions(kv.look)
+        else if (mode == Mode.EDIT) {
+            suggGen++          // what is still being looked up is not wanted here
+            bar.removeAllViews()
+            showActionRow(bar, kv)
+        }
+    }
+
+    private fun paintActions(lk: KbLook) {
         val density = resources.displayMetrics.density
+        for (a in actionViews) {
+            val on = actionLit(a.code)
+            if (a.lit == on && a.look === lk) continue
+            a.lit = on
+            a.look = lk
+            a.view.isSelected = on
+            a.view.setImageDrawable(tintedIcon(a.icon, if (on) lk.onAccent else lk.text, (21 * density).toInt()))
+            val r = 14 * density
+            a.view.background = android.graphics.drawable.InsetDrawable(
+                KbChrome.ripple(if (on) KbChrome.flat(lk.accent, r) else null, lk.text, r),
+                (6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+        }
+    }
+
+    private fun showActionRow(bar: LinearLayout, kv: KeyboardView) {
+        chipsUp = false
+        actionViews.clear()
+        suggestionScroll?.scrollTo(0, 0)
         bar.minimumWidth = suggestionScroll?.width ?: 0
         bar.gravity = android.view.Gravity.CENTER
         val actions = listOf(
@@ -2827,25 +3003,15 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         for ((iconRes, code, name) in actions) {
             val iv = android.widget.ImageView(this)
             iv.contentDescription = getString(name)
-            // the resize icon turns accent-blue while resize mode is on
-            val active = (code == Keys.RESIZE && resizeMode) ||
-                (code == Keys.EDIT_PANEL && mode == Mode.EDIT) ||
-                (code == Keys.CLIPBOARD && mode == Mode.CLIPBOARD) ||
-                (code == Keys.NUMPAD && mode == Mode.NUMPAD) ||
-                (code == Keys.EMOJI && (mode == Mode.EMOJI || mode == Mode.KAOMOJI))
-            val lk = kv.look
-            iv.setImageDrawable(tintedIcon(iconRes, if (active) lk.onAccent else lk.text, (21 * density).toInt()))
             iv.scaleType = android.widget.ImageView.ScaleType.CENTER
-            val r = 14 * density
-            iv.background = android.graphics.drawable.InsetDrawable(
-                KbChrome.ripple(if (active) KbChrome.flat(lk.accent, r) else null, lk.text, r),
-                (6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+            actionViews.add(Action(iv, iconRes, code))
             iv.setOnClickListener { onSpecial(code) }
             val lp = LinearLayout.LayoutParams(
                 stripW / actions.size, LinearLayout.LayoutParams.MATCH_PARENT
             )
             bar.addView(iv, lp)
         }
+        paintActions(kv.look)
     }
 
     /**
@@ -2941,6 +3107,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         bar.minimumWidth = if (onlyChip) (suggestionScroll?.width ?: 0) else 0
         bar.gravity = android.view.Gravity.CENTER
 
+        var order = 0
         for (item in items) {
             val text = item.text
             val style = item.style
@@ -2948,34 +3115,19 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             val tv = TextView(this)
             // multi-line AutoText phrases show as one line ("a ⏎ b" gaps fixed)
             tv.text = when {
-                isClip -> text.take(60)
                 item.isAutoText -> text.replace(Regex("\\s*\\n\\s*"), " ")
                 else -> text
             }
             tv.setTextColor(SuggTint.color(kv.look, item.match))
-            if (isClip) {
-                // rounded pill with an accent stroke and soft glow fill
-                val pill = android.graphics.drawable.GradientDrawable()
-                pill.setColor(kv.look.accentSoft)
-                pill.setStroke((1.5f * density).toInt(), kv.look.accent)
-                pill.cornerRadius = 14 * density
-                tv.background = pill
-                tv.setTextColor(kv.look.text)
-                tv.maxWidth = (150 * density).toInt()
-                tv.ellipsize = android.text.TextUtils.TruncateAt.END
-            }
             if (item.isAutoText) {
                 // long phrases: slightly smaller and cut with … at ~½ screen
                 tv.maxWidth = (200 * density).toInt()
                 tv.ellipsize = android.text.TextUtils.TruncateAt.END
             }
             tv.typeface = Fonts.get(this)
-            if (item.isMail) tv.textDirection = View.TEXT_DIRECTION_LTR
             if (style == STYLE_ACCENT) tv.setTypeface(tv.typeface, android.graphics.Typeface.BOLD)
             tv.textSize = when {
-                isClip -> 12.5f
                 item.isAutoText -> suggFontSp * 0.78f
-                item.isMail -> suggFontSp * 0.86f
                 else -> suggFontSp
             }
             tv.maxLines = 1
@@ -2985,13 +3137,9 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.MATCH_PARENT
             )
-            if (isClip) {
-                lp.setMargins(
-                    (8 * density).toInt(), (5 * density).toInt(),
-                    (8 * density).toInt(), (5 * density).toInt()
-                )
-            }
             tv.layoutParams = lp
+            if (isClip) Chips.clip(tv, kv.look, text, onlyChip)
+            else if (item.isMail) Chips.mail(tv, kv.look, text, item.match == 1f)
             when {
                 isClip -> {
                     tv.setOnClickListener {
@@ -3043,7 +3191,9 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 }
             }
             bar.addView(tv)
+            if ((isClip || item.isMail) && !chipsUp) Chips.enter(tv, order++)
         }
+        chipsUp = items.any { it.isClip || it.isMail }
     }
 
     private var wordMenu: android.widget.PopupWindow? = null
@@ -3192,6 +3342,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         val newShift = if (caps != 0) 1 else 0
         if (newShift != shift) {
             shift = newShift
+            shiftAuto = newShift == 1
             rebuildKeyboard()
         }
     }

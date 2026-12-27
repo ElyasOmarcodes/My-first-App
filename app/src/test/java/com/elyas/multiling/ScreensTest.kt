@@ -191,6 +191,25 @@ class ScreensTest {
     @Test @Config(qualifiers = "+night") fun stripNight() { dynamicPrefs(); strips("strip_night") }
     @Test fun stripClassic() { prefs(); ThemePresets.bootstrap(app); strips("strip_classic") }
 
+    /** The three kinds of chip on the strip, in three themes. */
+    @Test fun chips() {
+        if (!wanted("chip_")) return
+        dynamicPrefs()
+        for (m in listOf("ali.khan@example.com", "ali.ahmadi@example.org")) EmailStore(app).use(m, true)
+        Thread.sleep(200)
+        for ((th, tag) in listOf("p_dynamic" to "a", "dark" to "b", "light" to "c")) {
+            PreferenceManager.getDefaultSharedPreferences(app).edit().putString("theme", th).commit()
+            fun copy(t: String): (Kb) -> Unit = { k ->
+                ClipboardStore(app).add(t); Thread.sleep(150)
+                org.robolectric.util.ReflectionHelpers.setField(k.ime, "clipStore", null)
+                org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(k.ime, "updateSuggestions")
+            }
+            kb("chip_$tag", "code" to copy("10728"), "link" to copy("https://www.example.com/news/1405"),
+                "text" to copy("سلام وروره، زه به سبا ته د ماسپښین په درېیو بجو درشم"),
+                "mail" to { k -> for (c in "ali@") k.ime.onChar(c.toString()) })
+        }
+    }
+
     @Test fun newThings() {
         if (!wanted("new_")) return
         dynamicPrefs()

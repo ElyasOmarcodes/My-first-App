@@ -36,7 +36,7 @@ class FeatureTest {
     private fun start(vararg prefs: Pair<String, Any>) {
         val e = PreferenceManager.getDefaultSharedPreferences(app).edit().clear()
         e.putString("app_lang", "ps")
-        for ((k, v) in prefs) when (v) { is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is String -> e.putString(k, v) }
+        for ((k, v) in prefs) when (v) { is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is String -> e.putString(k, v); is Set<*> -> e.putStringSet(k, v.map { it.toString() }.toSet()) }
         e.commit()
         ime = Robolectric.buildService(MultilingIME::class.java).create().get()
         view = ime.onCreateInputView()
@@ -49,6 +49,7 @@ class FeatureTest {
         ic.commitText(had, 1)
         ReflectionHelpers.setField(android.inputmethodservice.InputMethodService::class.java, ime, "mStartedInputConnection", ic)
         val i = EditorInfo().apply { inputType = type; hintText = hint; imeOptions = options }
+        ReflectionHelpers.setField(android.inputmethodservice.InputMethodService::class.java, ime, "mInputEditorInfo", i)
         ime.onStartInput(i, false); ime.onStartInputView(i, false); layout()
     }
 
@@ -246,5 +247,85 @@ class FeatureTest {
         assertEquals(listOf(400, 400), chips.map { it.width }); assertEquals(90, chips[0].height)
         assertTrue("both in sight", chips[1].left in 400..500); assertTrue("centred", chips[0].top > 0)
         field(); assertEquals("gone in the next field", View.GONE, get<View>("fillStrip").visibility)
+    }
+
+    // ------------------------------------------------ the control page again
+    private fun sel() = android.text.Selection.getSelectionStart(ic.editable).let { a ->
+        val b = android.text.Selection.getSelectionEnd(ic.editable); text.substring(minOf(a, b), maxOf(a, b)) }
+
+    private fun put(t: String, at: Int) {
+        ic.editable!!.clear(); ic.commitText(t, 1); ic.setSelection(at, at)
+        ime.onUpdateSelection(0, 0, at, at, -1, -1); idle()
+    }
+    private fun arrow(code: Int, times: Int) = repeat(times) {
+        ime.onSpecial(code)
+        ime.onUpdateSelection(0, 0, minOf(ss(), se()), maxOf(ss(), se()), -1, -1)
+    }
+    private fun ss() = android.text.Selection.getSelectionStart(ic.editable)
+    private fun se() = android.text.Selection.getSelectionEnd(ic.editable)
+
+    @Test fun selectKeyMakesTheArrowsSelect() {
+        start()
+        put("سلام زموږ کلی", 5)
+        ime.onSpecial(Keys.EDIT_PANEL); ime.onSpecial(Keys.SHIFT)
+        arrow(Keys.ARROW_LEFT, 5); assertEquals("left is onwards in Pashto", "زموږ ", sel())
+        arrow(Keys.ARROW_RIGHT, 2); assertEquals("and back again", "زمو", sel())
+        arrow(Keys.ARROW_RIGHT, 5); assertEquals("across the start", "م ", sel())
+        arrow(Keys.END, 1); assertEquals("زموږ کلی", sel())
+        arrow(Keys.HOME, 1); assertEquals("سلام ", sel())
+        // a restart of the input while selecting does not end it
+        ime.onStartInputView(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT; initialSelStart = 0; initialSelEnd = 5 }, true)
+        assertTrue(ReflectionHelpers.getField(ime, "selectMode"))
+        put("one two", 3); ime.onSpecial(Keys.SHIFT); ime.onSpecial(Keys.SHIFT)
+        arrow(Keys.ARROW_RIGHT, 4); assertEquals(" two", sel())
+        put("a\uD83D\uDC4D\uD83C\uDFFDb", 1); ime.onSpecial(Keys.SHIFT); ime.onSpecial(Keys.SHIFT)
+        arrow(Keys.ARROW_RIGHT, 1); assertTrue("an emoji is one step or two, never half", sel().length in listOf(2, 4))
+        ime.onSpecial(Keys.SHIFT); assertFalse(ReflectionHelpers.getField(ime, "selectMode"))
+    }
+
+    private fun litIcons(): List<String> {
+        val bar = get<android.widget.LinearLayout>("suggestionBar")
+        return (0 until bar.childCount).map { bar.getChildAt(it) }.filter { it.isSelected }.map { it.contentDescription.toString() }
+    }
+
+    @Test fun controlIconFollowsThePageAtOnce() {
+        start()
+        val name = ime.getString(R.string.menu_control)
+        for (typed in listOf("", "سلا")) {
+            if (typed.isNotEmpty()) type(typed)
+            repeat(3) {
+                ime.onSpecial(Keys.EDIT_PANEL); assertEquals("without waiting", listOf(name), litIcons()); idle()
+                assertEquals(listOf(name), litIcons())
+                ime.onSpecial(Keys.ABC); assertEquals(emptyList<String>(), litIcons()); idle(300)
+                assertEquals(emptyList<String>(), litIcons())
+            }
+        }
+        // space sits between undo and redo and writes one
+        field(); ime.onSpecial(Keys.EDIT_PANEL)
+        val row = ReflectionHelpers.callInstanceMethod<List<List<KeyDef>>>(ime, "currentRows").last()
+        assertEquals(listOf(Keys.ABC, Keys.UNDO, Keys.SPACE, Keys.REDO, Keys.ENTER), row.map { it.code })
+        ime.onSpecial(Keys.SPACE); assertEquals(" ", text); assertEquals("EDIT", page())
+    }
+
+    @Test fun shiftIsLitOnlyByAFinger() {
+        start("languages" to setOf("en"))
+        val caps = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        field(caps)
+        assertEquals("sentence start: capitals", 1, kv.shiftState); assertTrue(kv.shiftAuto)
+        android.os.SystemClock.sleep(500)
+        ime.onSpecial(Keys.SHIFT); assertEquals(0, kv.shiftState)
+        android.os.SystemClock.sleep(500); idle(500)
+        ime.onSpecial(Keys.SHIFT); assertEquals(1, kv.shiftState); assertFalse(kv.shiftAuto)
+    }
+
+    @Test fun keyboardGlidesToTheOtherHand() {
+        start("one_hand" to "right"); layout()
+        val board = get<View>("rootView"); val was = board.left; assertTrue(was > 0)
+        ime.onSpecial(Keys.HAND_LEFT)
+        view.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, 0))
+        view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+        view.viewTreeObserver.dispatchOnPreDraw()
+        assertEquals(0, board.left); assertEquals("starts where it was", was.toFloat(), board.x, 1f)
+        idle(1000); assertEquals(0f, board.x, 0.5f); assertEquals(1f, board.scaleX, 0.001f)
     }
 }

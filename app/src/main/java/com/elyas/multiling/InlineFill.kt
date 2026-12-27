@@ -31,15 +31,14 @@ import androidx.core.graphics.ColorUtils
  */
 object InlineFill {
     const val PREF = "autofill_bar"
-    const val HEIGHT_DP = 36f
+    const val HEIGHT_DP = Chips.HEIGHT_DP
 
     @RequiresApi(30)
     @SuppressLint("RestrictedApi")
     fun request(c: Context, lk: KbLook): InlineSuggestionsRequest {
         fun dp(v: Float) = KbChrome.dp(c, v)
-        val face = ColorUtils.compositeColors(lk.accentSoft, lk.bg or (0xFF shl 24))
-        val ink = if (ColorUtils.calculateContrast(lk.text or (0xFF shl 24), face) >= 4.0) lk.text or (0xFF shl 24)
-            else if (ColorUtils.calculateLuminance(face) > 0.4) 0xFF1C1B22.toInt() else 0xFFFFFFFF.toInt()
+        val face = ColorUtils.setAlphaComponent(lk.accent, (Chips.wash(lk) / 0.45f * 255).toInt().coerceAtMost(255))
+        val ink = Chips.ink(lk)
         fun chip() = ViewStyle.Builder()
             .setBackground(Icon.createWithResource(c, R.drawable.bg_fill_chip).setTint(face))
             .setPadding(dp(12f), 0, dp(12f), 0).build()
@@ -92,8 +91,10 @@ class FillStrip(c: Context, private val onClose: () -> Unit) : LinearLayout(c) {
 
     fun show(chips: List<View>, lk: KbLook) {
         setBackgroundColor(lk.bg)
-        close.setImageDrawable(KbChrome.icon(context, R.drawable.ic_key_arrow_left, lk.hint))
-        close.background = KbChrome.ripple(null, lk.text, KbChrome.dp(context, 14f).toFloat())
+        close.setImageDrawable(KbChrome.icon(context, R.drawable.ic_key_arrow_left, Chips.ink(lk)))
+        val r = KbChrome.dp(context, 14f).toFloat()
+        close.background = android.graphics.drawable.InsetDrawable(
+            KbChrome.ripple(KbChrome.flat(lk.accentSoft, r), lk.text, r), KbChrome.dp(context, 6f))
         row.removeAllViews()
         val m = KbChrome.dp(context, 4f)
         for (v in chips) {
