@@ -8,7 +8,6 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import androidx.appcompat.app.AppCompatActivity
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
@@ -19,7 +18,7 @@ import androidx.preference.PreferenceManager
  * shows a single area and anything nested inside it. Look, size and colour
  * areas dock a live keyboard preview at the bottom.
  */
-class SettingsActivity : AppCompatActivity() {
+class SettingsActivity : HkActivity() {
 
     companion object {
         /** Open one settings area, e.g. "look", "typing", "colors". */
@@ -42,10 +41,6 @@ class SettingsActivity : AppCompatActivity() {
             "backup" -> R.string.pref_cat_dict
             else -> R.string.settings_title
         }
-    }
-
-    override fun attachBaseContext(newBase: android.content.Context) {
-        super.attachBaseContext(AppLocale.wrap(newBase))
     }
 
     private lateinit var preview: KeyboardView
@@ -175,36 +170,8 @@ class SettingsActivity : AppCompatActivity() {
     private fun refreshPreview() {
         if (!::previewCard.isInitialized || previewCard.visibility != View.VISIBLE) return
         val p = PreferenceManager.getDefaultSharedPreferences(this)
-        preview.theme = KeyboardView.themeByName(p.getString("theme", "dark") ?: "dark")
-        val custom = p.getBoolean("col_custom", false)
-        preview.customColors = custom
-        if (custom) {
-            val t = preview.theme
-            preview.colKeyFill = p.getInt("col_key", t.keyFill)
-            preview.colKeyFill2 =
-                if (KeyboardView.gradientOn(p, "col_key_mode", "col_key_grad_on"))
-                    p.getInt("col_key_grad", 0) else 0
-            preview.colKeyGradStyle = p.getString("col_key_grad_style", "linear") ?: "linear"
-            preview.colKeyGradDir = p.getString("col_key_grad_dir", "v") ?: "v"
-            preview.colSpecialFill = p.getInt("col_special", t.specialFill)
-            preview.colSpecialFill2 =
-                if (KeyboardView.gradientOn(p, "col_special_mode", "col_special_grad_on"))
-                    p.getInt("col_special_grad", 0) else 0
-            preview.colSpecialGradStyle = p.getString("col_special_grad_style", "linear") ?: "linear"
-            preview.colSpecialGradDir = p.getString("col_special_grad_dir", "v") ?: "v"
-            preview.colTextColor = p.getInt("col_text", t.text)
-            preview.colHintColor = p.getInt("col_hint", t.hint)
-            preview.colBg = p.getInt("col_bg", t.background)
-        }
+        preview.look = KbLook.from(this, p)
         preview.keyHeightDp = p.getInt("key_height", 72)
-        preview.fontScale = p.getInt("font_scale", 64) / 100f
-        preview.hintScale = p.getInt("hint_scale", 96) / 100f
-        preview.cornerRadiusDp = p.getInt("corner_radius", 6)
-        preview.keyGapDp = p.getInt("key_gap", 2) / 1.33f
-        preview.showHints = p.getBoolean("hints", true)
-        preview.keyBorder = p.getBoolean("key_border", false)
-        preview.labelTypeface = if (p.getBoolean("key_font_vazir", false)) Fonts.get(this)
-            else android.graphics.Typeface.DEFAULT
         val rows = ArrayList<List<KeyDef>>(Layouts.PASHTO.rows)
         rows.add(
             listOf(
@@ -340,7 +307,7 @@ class SettingsActivity : AppCompatActivity() {
 
         private fun applyColorGroupVisibility(prefix: String, legacyKey: String) {
             val p = PreferenceManager.getDefaultSharedPreferences(requireContext())
-            val two = KeyboardView.gradientOn(p, "${prefix}_mode", legacyKey)
+            val two = KbLook.gradientOn(p, prefix)
             findPreference<Preference>("${prefix}_grad")?.isVisible = two
             findPreference<Preference>("${prefix}_grad_style")?.isVisible = two
             val linear = (p.getString("${prefix}_grad_style", "linear") ?: "linear") == "linear"

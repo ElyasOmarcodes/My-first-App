@@ -13,7 +13,11 @@ data class KeyDef(
     val hint: String? = null,
     /** drawn icon in the hint corner instead of text (Keys.ICON_*) */
     val hintIcon: Int = 0,
-    val repeatable: Boolean = false
+    val repeatable: Boolean = false,
+    /** drawn on the key; with a non-empty [label] the label is its caption */
+    val icon: Int = 0,
+    /** which part of the look paints it (Keys.ROLE_*) */
+    val role: Int = 0
 ) {
     /** All long-press candidates: shifted char first, then extra alternates. */
     fun popupChars(shiftActive: Boolean): List<String> {
@@ -55,6 +59,11 @@ object Keys {
     const val RESIZE = -29   // toggle live keyboard-height resize mode
     const val HIDE = -30     // close the keyboard
     const val LANG_CYCLE = -31 // step to the next keyboard language in place
+
+    // key roles: 0 decides from the code
+    const val ROLE_LETTER = 1
+    const val ROLE_FUNCTION = 2
+    const val ROLE_ACTION = 3
 
     // drawn icons (KeyDef.hintIcon)
     const val ICON_MIC = 1

@@ -23,7 +23,8 @@ object ThemePresets {
         "col_special_mode", "col_special_grad_style", "col_special_grad_dir",
         "col_text", "col_hint", "key_border", "hints", "preview",
         "key_height", "land_height_pct", "font_scale", "hint_scale",
-        "corner_radius", "key_gap", "bottom_gap", "sugg_font", "arrow_height"
+        "corner_radius", "key_gap", "bottom_gap", "sugg_font", "arrow_height",
+        "col_fn_text", "col_accent", "col_enter", "col_stroke", "stroke_w", "key_shadow", "dyn_tone"
     )
 
     fun isPreset(value: String?): Boolean = value != null && value.startsWith("p_")

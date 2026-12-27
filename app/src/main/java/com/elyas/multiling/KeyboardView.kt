@@ -42,77 +42,23 @@ class KeyboardView(context: Context) : View(context) {
 
     var listener: Listener? = null
 
-    // ------------------------------------------------------------ theming
-    class Theme(
-        val background: Int,
-        val keyFill: Int,
-        val specialFill: Int,
-        val keyPressed: Int,
-        val text: Int,
-        val hint: Int,
-        val accent: Int
-    )
-
-    companion object {
-        val DARK = Theme(0xFF15171B.toInt(), 0xFF272B33.toInt(), 0xFF1D2026.toInt(),
-            0xFF3C4250.toInt(), Color.WHITE, 0xFF9AA7C7.toInt(), 0xFF4FA3FF.toInt())
-        val LIGHT = Theme(0xFFE8EAED.toInt(), 0xFFFFFFFF.toInt(), 0xFFD2D6DB.toInt(),
-            0xFFBFC5CC.toInt(), 0xFF202124.toInt(), 0xFF6B7280.toInt(), 0xFF1A73E8.toInt())
-        val BLACK = Theme(0xFF000000.toInt(), 0xFF141414.toInt(), 0xFF0A0A0A.toInt(),
-            0xFF333333.toInt(), Color.WHITE, 0xFF8899AA.toInt(), 0xFF4FA3FF.toInt())
-        val BLUE = Theme(0xFF0D1B2A.toInt(), 0xFF1B3A5C.toInt(), 0xFF122A44.toInt(),
-            0xFF2E5F94.toInt(), Color.WHITE, 0xFF9FC2E8.toInt(), 0xFF64B5F6.toInt())
-        val GREEN = Theme(0xFF0F1A12.toInt(), 0xFF1E3A26.toInt(), 0xFF16291B.toInt(),
-            0xFF346644.toInt(), Color.WHITE, 0xFFA5D6A7.toInt(), 0xFF66BB6A.toInt())
-
-        /** Colour-mode pref ("1" one colour / "2" gradient), falling back to
-         *  the pre-1.13 boolean switch so older saved themes keep working. */
-        fun gradientOn(
-            p: android.content.SharedPreferences, modeKey: String, legacyKey: String
-        ): Boolean = when (p.getString(modeKey, null)) {
-            "2" -> true
-            "1" -> false
-            else -> p.getBoolean(legacyKey, false)
-        }
-
-        fun themeByName(name: String): Theme = when (name) {
-            "light" -> LIGHT
-            "black" -> BLACK
-            "blue" -> BLUE
-            "green" -> GREEN
-            else -> DARK
-        }
+    private companion object {
+        /** How long a released key takes to fade back. */
+        const val FADE_MS = 130f
     }
 
-    var theme: Theme = DARK
-        set(value) { field = value; invalidate() }
+    // ------------------------------------------------------------ theming
+    /** Colours, shape and type of the keys; see [KbLook]. */
+    var look: KbLook = KbLook.from(
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context), true, AppColor.PRESETS[0].seed)
+        set(value) {
+            field = value
+            labelTypeface = if (value.vazir) Fonts.get(context) else Typeface.DEFAULT
+            layoutKeys()
+            invalidate()
+        }
 
-    // custom colors (used when [customColors] is on, else the theme is used)
-    var customColors: Boolean = false
-    var colKeyFill: Int = 0
-    var colKeyFill2: Int = 0        // 0 = no gradient
-    var colSpecialFill: Int = 0
-    var colSpecialFill2: Int = 0
-    var colTextColor: Int = 0
-    var colHintColor: Int = 0
-    var colBg: Int = 0              // 0 = use the theme background
-    // gradient shape: "linear" | "radial" | "sweep"; direction (linear only):
-    // "v" top→bottom, "h" side→side, "d1" ↘ diagonal, "d2" ↗ diagonal
-    var colKeyGradStyle: String = "linear"
-    var colKeyGradDir: String = "v"
-    var colSpecialGradStyle: String = "linear"
-    var colSpecialGradDir: String = "v"
-
-    private val keyFillColor get() = if (customColors) colKeyFill else theme.keyFill
-    private val keyFillColor2 get() = if (customColors) colKeyFill2 else 0
-    private val specialFillColor get() = if (customColors) colSpecialFill else theme.specialFill
-    private val specialFillColor2 get() = if (customColors) colSpecialFill2 else 0
-    private val labelColor get() = if (customColors) colTextColor else theme.text
-    private val hintColorNow get() = if (customColors) colHintColor else theme.hint
-
-    /** Background behind/between the keys (custom colour aware). */
-    val resolvedBackground: Int
-        get() = if (customColors && colBg != 0) colBg else theme.background
+    private val labelColor get() = look.text
 
     // --------- language-switch flash (feedback for the space-bar swipe)
     private var langFlashText: String? = null
@@ -169,35 +115,36 @@ class KeyboardView(context: Context) : View(context) {
         val pw = tw + 28 * density
         val ph = r.height() * 0.86f
         val pill = RectF(cx - pw / 2, cy - ph / 2, cx + pw / 2, cy + ph / 2)
-        flashFillPaint.color = (theme.accent and 0x00FFFFFF) or (langFlashAlpha shl 24)
+        flashFillPaint.color = (look.spaceText and 0x00FFFFFF) or (langFlashAlpha shl 24)
         canvas.drawRoundRect(pill, ph / 2, ph / 2, flashFillPaint)
-        flashTextPaint.color = (theme.background and 0x00FFFFFF) or (langFlashAlpha shl 24)
+        flashTextPaint.color = (look.space.mean and 0x00FFFFFF) or (langFlashAlpha shl 24)
         val ty = cy - (flashTextPaint.descent() + flashTextPaint.ascent()) / 2
         canvas.drawText(text, cx, ty, flashTextPaint)
     }
 
     /** Two-colour key gradient with selectable shape and direction. */
-    private fun makeGradient(
-        r: RectF, c1: Int, c2: Int, style: String, dir: String
-    ): android.graphics.Shader = when (style) {
-        "radial" -> android.graphics.RadialGradient(
-            r.centerX(), r.centerY(), max(r.width(), r.height()) * 0.72f,
-            c1, c2, android.graphics.Shader.TileMode.CLAMP
-        )
-        "sweep" -> android.graphics.SweepGradient(
-            r.centerX(), r.centerY(), intArrayOf(c1, c2, c1), null
-        )
-        else -> {
-            val x0: Float; val y0: Float; val x1: Float; val y1: Float
-            when (dir) {
-                "h" -> { x0 = r.left; y0 = r.top; x1 = r.right; y1 = r.top }
-                "d1" -> { x0 = r.left; y0 = r.top; x1 = r.right; y1 = r.bottom }
-                "d2" -> { x0 = r.left; y0 = r.bottom; x1 = r.right; y1 = r.top }
-                else -> { x0 = r.left; y0 = r.top; x1 = r.left; y1 = r.bottom }
-            }
-            android.graphics.LinearGradient(
-                x0, y0, x1, y1, c1, c2, android.graphics.Shader.TileMode.CLAMP
+    private fun makeGradient(r: RectF, f: Fill): android.graphics.Shader {
+        val c1 = f.c1; val c2 = f.c2; val dir = f.dir
+        return when (f.style) {
+            "radial" -> android.graphics.RadialGradient(
+                r.centerX(), r.centerY(), max(r.width(), r.height()) * 0.72f,
+                c1, c2, android.graphics.Shader.TileMode.CLAMP
             )
+            "sweep" -> android.graphics.SweepGradient(
+                r.centerX(), r.centerY(), intArrayOf(c1, c2, c1), null
+            )
+            else -> {
+                val x0: Float; val y0: Float; val x1: Float; val y1: Float
+                when (dir) {
+                    "h" -> { x0 = r.left; y0 = r.top; x1 = r.right; y1 = r.top }
+                    "d1" -> { x0 = r.left; y0 = r.top; x1 = r.right; y1 = r.bottom }
+                    "d2" -> { x0 = r.left; y0 = r.bottom; x1 = r.right; y1 = r.top }
+                    else -> { x0 = r.left; y0 = r.top; x1 = r.left; y1 = r.bottom }
+                }
+                android.graphics.LinearGradient(
+                    x0, y0, x1, y1, c1, c2, android.graphics.Shader.TileMode.CLAMP
+                )
+            }
         }
     }
 
@@ -212,13 +159,6 @@ class KeyboardView(context: Context) : View(context) {
         set(value) { keyHeightDpF = value.toFloat() }
 
     var arrowRowScale: Float = 1f
-    var fontScale: Float = 1f
-    var hintScale: Float = 1f
-    var cornerRadiusDp: Int = 6
-    var keyGapDp: Float = 1.5f
-    var showHints: Boolean = true
-    var showPreview: Boolean = true
-    var keyBorder: Boolean = false
     var spaceSwipeEnabled: Boolean = true
     var longPressTimeout: Long = 200
     var shiftState: Int = 0 // 0 off, 1 once, 2 locked
@@ -226,7 +166,12 @@ class KeyboardView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
 
     // ------------------------------------------------------------- key data
-    private class PlacedKey(val def: KeyDef, val rect: RectF, val displayLabel: String)
+    private class PlacedKey(val def: KeyDef, val rect: RectF, val displayLabel: String) {
+        /** the key's gradient, built once per layout rather than per frame */
+        var shader: android.graphics.Shader? = null
+        /** when the finger left, for the fade back to rest */
+        var releasedAt = 0L
+    }
 
     private var rows: List<List<KeyDef>> = emptyList()
     private var displayRows: List<List<String>> = emptyList()
@@ -246,7 +191,6 @@ class KeyboardView(context: Context) : View(context) {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1f
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -370,8 +314,8 @@ class KeyboardView(context: Context) : View(context) {
         placed = ArrayList()
         keyBoxCache = null
         if (rows.isEmpty() || width == 0) return
-        val gap = keyGapDp * density
-        val sidePad = keyGapDp * density
+        val gap = look.gapDp * density
+        val sidePad = look.gapDp * density
         val splitGap = if (splitMode) width * 0.22f else 0f
         var y = paddingTop.toFloat()
         for ((ri, row) in rows.withIndex()) {
@@ -418,114 +362,108 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     // ---------------------------------------------------------------- draw
+    private fun roleOf(k: KeyDef): Int = when {
+        k.role != 0 -> k.role
+        k.code == Keys.ENTER -> Keys.ROLE_ACTION
+        k.code == 0 -> Keys.ROLE_LETTER
+        else -> Keys.ROLE_FUNCTION
+    }
+
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(resolvedBackground)
-        val radius = cornerRadiusDp * density
-        val pressedKeys = HashSet<PlacedKey>()
-        for (st in pointers.values) {
-            if (!st.cancelled) st.key?.let { pressedKeys.add(it) }
-        }
+        val lk = look
+        canvas.drawColor(lk.bg)
+        val radius = lk.radiusDp * density
+        val now = android.os.SystemClock.uptimeMillis()
+        var fading = false
+        borderPaint.strokeWidth = lk.strokeDp * density
+        val inset = lk.strokeDp * density / 2f
         for (pk in placed) {
             val key = pk.def
-            val isPressed = pressedKeys.contains(pk)
-            val isSpecialFill = key.code != 0 && key.code != Keys.SPACE
-            // resolve fill colour (+ optional gradient second colour)
-            var fill1: Int
-            var fill2 = 0
-            when {
-                isPressed -> fill1 = theme.keyPressed
-                isSpecialFill -> { fill1 = specialFillColor; fill2 = specialFillColor2 }
-                else -> { fill1 = keyFillColor; fill2 = keyFillColor2 }
+            val r = pk.rect
+            val isSpace = key.code == Keys.SPACE
+            val role = roleOf(key)
+            val fill = when {
+                isSpace -> lk.space
+                role == Keys.ROLE_ACTION -> lk.action
+                role == Keys.ROLE_FUNCTION -> lk.fn
+                else -> lk.key
             }
-            if (fill2 != 0 && !isPressed) {
-                fillPaint.shader = if (isSpecialFill) {
-                    makeGradient(pk.rect, fill1, fill2, colSpecialGradStyle, colSpecialGradDir)
-                } else {
-                    makeGradient(pk.rect, fill1, fill2, colKeyGradStyle, colKeyGradDir)
-                }
-                // a Paint's alpha modulates its shader — make sure a stale
-                // translucent alpha never dims gradient keys
-                fillPaint.alpha = 255
+            val label = when {
+                isSpace -> lk.spaceText
+                role == Keys.ROLE_ACTION -> lk.actionText
+                role == Keys.ROLE_FUNCTION -> lk.fnText
+                else -> lk.text
+            }
+            var hintCol = when {
+                isSpace -> lk.spaceText
+                role == Keys.ROLE_ACTION -> lk.actionHint
+                role == Keys.ROLE_FUNCTION -> lk.fnHint
+                else -> lk.hint
+            }
+            // shift on: the key is inverted, which reads as "on" in every theme
+            val lit = key.code == Keys.SHIFT && shiftState > 0
+            if (lk.shadowDp > 0f && android.graphics.Color.alpha(fill.c1) > 200) {
+                fillPaint.shader = null
+                fillPaint.color = lk.shadow
+                val s = lk.shadowDp * density
+                shadowRect.set(r.left, r.top + s, r.right, r.bottom + s)
+                canvas.drawRoundRect(shadowRect, radius, radius, fillPaint)
+            }
+            if (lit) {
+                fillPaint.shader = null
+                fillPaint.color = if (lk.fnText == lk.accent) lk.fn.mean else litFill(lk)
+            } else if (fill.c2 != 0) {
+                val sh = pk.shader ?: makeGradient(r, fill).also { pk.shader = it }
+                fillPaint.color = 0xFF000000.toInt()   // full alpha: it scales the shader
+                fillPaint.shader = sh
             } else {
                 fillPaint.shader = null
-                fillPaint.color = fill1
+                fillPaint.color = fill.c1
             }
-            canvas.drawRoundRect(pk.rect, radius, radius, fillPaint)
+            canvas.drawRoundRect(r, radius, radius, fillPaint)
             fillPaint.shader = null
-            if (keyBorder) {
-                borderPaint.color = hintColorNow and 0x60FFFFFF
-                canvas.drawRoundRect(pk.rect, radius, radius, borderPaint)
+
+            // the touch: full while held, fading out after
+            val press = when {
+                isHeld(pk) -> 1f
+                pk.releasedAt != 0L -> 1f - (now - pk.releasedAt) / FADE_MS
+                else -> 0f
+            }
+            if (press > 0f) {
+                val pc = lk.pressed(fill, label)
+                fillPaint.color = (pc and 0x00FFFFFF) or ((255 * press).toInt().coerceIn(0, 255) shl 24)
+                canvas.drawRoundRect(r, radius, radius, fillPaint)
+                if (press < 1f) fading = true
+            } else pk.releasedAt = 0L
+
+            if (lk.strokeDp > 0f) {
+                borderPaint.color = lk.stroke
+                shadowRect.set(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset)
+                canvas.drawRoundRect(shadowRect, max(0f, radius - inset), max(0f, radius - inset), borderPaint)
             }
 
-            val cx = pk.rect.centerX()
-            // active shift: only the shift ICON turns accent-blue; caps lock
-            // additionally shows a small "lamp" dot in the key corner
-            val textColor =
-                if (key.code == Keys.SHIFT && shiftState > 0) theme.accent else labelColor
-
-            // draw a round-fill icon for glyph keys, else the text label
-            val iconRes = iconForKey(pk)
-            val iconDrawable = if (iconRes != 0) getIcon(iconRes) else null
-            if (iconDrawable != null) {
-                val size = (pk.rect.height() * 0.44f * fontScale).toInt()
-                val icx = cx.toInt()
-                val icy = pk.rect.centerY().toInt()
-                iconDrawable.setBounds(
-                    icx - size / 2, icy - size / 2, icx + size / 2, icy + size / 2
-                )
-                androidx.core.graphics.drawable.DrawableCompat.setTint(iconDrawable, textColor)
-                iconDrawable.draw(canvas)
-            } else {
-                // main label — shrink to fit wide labels (menu keys etc.)
-                val isSpecial = key.code != 0
-                val ratio = if (isSpecial) 0.36f else 0.46f
-                var base = pk.rect.height() * ratio
-                if (minLabelRowDp > 0f) {
-                    // size the letter as for a taller row, but keep it inside the key
-                    base = min(pk.rect.height() * 0.68f, max(base, minLabelRowDp * density * ratio))
-                }
-                textPaint.textSize = base * fontScale
-                val maxW = pk.rect.width() * 0.9f
-                val measured = textPaint.measureText(pk.displayLabel)
-                if (measured > maxW && measured > 0) {
-                    base *= maxW / measured
-                    textPaint.textSize = base * fontScale
-                }
-                textPaint.color = textColor
-                val cy = pk.rect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
-                canvas.drawText(pk.displayLabel, cx, cy, textPaint)
-            }
+            val textColor = if (lit) onLit(lk) else label
+            if (lit) hintCol = textColor
+            drawFace(canvas, pk, textColor)
 
             if (key.code == Keys.SHIFT && shiftState == 2) {
-                fillPaint.shader = null
-                fillPaint.color = theme.accent
-                canvas.drawCircle(
-                    pk.rect.right - 8 * density,
-                    pk.rect.top + 8 * density,
-                    3f * density,
-                    fillPaint
-                )
+                fillPaint.color = textColor
+                val w = r.height() * 0.20f
+                val y = r.centerY() + r.height() * 0.30f
+                shadowRect.set(r.centerX() - w, y, r.centerX() + w, y + 2.4f * density)
+                canvas.drawRoundRect(shadowRect, 2 * density, 2 * density, fillPaint)
             }
 
             // hint (top corner): drawn icon or small text
             if (key.hintIcon == Keys.ICON_MIC) {
-                drawMicIcon(
-                    canvas,
-                    pk.rect.right - 10 * density,
-                    pk.rect.top + 10 * density,
-                    pk.rect.height() * 0.16f
-                )
-            } else if (showHints && (key.code == 0 || key.hint != null)) {
+                drawMicIcon(canvas, r.right - 9 * density - radius * 0.18f, r.top + 11 * density, r.height() * 0.11f, hintCol)
+            } else if (lk.hints && (key.code == 0 || key.hint != null) && key.icon == 0) {
                 val hint = key.hint ?: key.shifted ?: key.alternates.firstOrNull()
                 if (hint != null && (shiftState == 0 || key.code != 0)) {
-                    hintPaint.textSize = pk.rect.height() * 0.24f * fontScale * hintScale
-                    hintPaint.color = hintColorNow
-                    canvas.drawText(
-                        hint,
-                        pk.rect.right - 4 * density,
-                        pk.rect.top + hintPaint.textSize + 2 * density,
-                        hintPaint
-                    )
+                    hintPaint.textSize = r.height() * 0.24f * lk.fontScale * lk.hintScale
+                    hintPaint.color = hintCol
+                    canvas.drawText(hint, r.right - 4 * density - radius * 0.18f,
+                        r.top + hintPaint.textSize + 2 * density, hintPaint)
                 }
             }
         }
@@ -534,7 +472,65 @@ class KeyboardView(context: Context) : View(context) {
 
         // low-brightness scrim under an open menu (the menu itself is a
         // separate popup window above, so it stays fully bright)
-        if (menuDim) canvas.drawColor(0x96000000.toInt())
+        if (menuDim) canvas.drawColor(0x78000000)
+        if (fading) postInvalidateOnAnimation()
+    }
+
+    private val shadowRect = RectF()
+
+    private fun litFill(lk: KbLook): Int =
+        if (androidx.core.graphics.ColorUtils.calculateContrast(lk.accent, lk.fn.mean or (0xFF shl 24)) > 1.6) lk.accent
+        else lk.fnText or (0xFF shl 24)
+
+    private fun onLit(lk: KbLook): Int =
+        if (litFill(lk) == lk.accent) lk.onAccent else lk.fn.mean or (0xFF shl 24)
+
+    private fun isHeld(pk: PlacedKey): Boolean {
+        for (st in pointers.values) if (st.key === pk && !st.cancelled) return true
+        return false
+    }
+
+    /** The key's icon, its letter, or an icon with a caption under it. */
+    private fun drawFace(canvas: Canvas, pk: PlacedKey, color: Int) {
+        val key = pk.def
+        val r = pk.rect
+        val scale = look.fontScale
+        val cx = r.centerX()
+        val iconRes = if (key.icon != 0) key.icon else iconForKey(pk)
+        val icon = if (iconRes != 0) getIcon(iconRes) else null
+        val captioned = icon != null && key.icon != 0 && pk.displayLabel.isNotEmpty()
+        if (icon != null) {
+            val size = if (captioned) (r.height() * 0.36f).toInt().coerceAtMost((26 * density).toInt())
+                else (r.height() * (if (key.role == Keys.ROLE_LETTER && key.code != 0) 0.62f else 0.44f) * scale).toInt()
+            val icy = if (captioned) r.centerY() - r.height() * 0.13f else r.centerY()
+            val l = (cx - size / 2f).toInt(); val t = (icy - size / 2f).toInt()
+            icon.setBounds(l, t, l + size, t + size)
+            androidx.core.graphics.drawable.DrawableCompat.setTint(icon, color)
+            icon.draw(canvas)
+            if (!captioned) return
+        }
+        // main label — shrink to fit wide labels (menu keys etc.)
+        val ratio = when {
+            captioned -> 0.20f
+            key.code != 0 -> 0.36f
+            else -> 0.46f
+        }
+        var base = r.height() * ratio
+        if (minLabelRowDp > 0f && !captioned) {
+            // size the letter as for a taller row, but keep it inside the key
+            base = min(r.height() * 0.68f, max(base, minLabelRowDp * density * ratio))
+        }
+        var size = if (captioned) min(base, 11.5f * density) else base * scale
+        textPaint.textSize = size
+        val maxW = r.width() * 0.9f
+        val measured = textPaint.measureText(pk.displayLabel)
+        if (measured > maxW && measured > 0) {
+            size *= maxW / measured
+            textPaint.textSize = size
+        }
+        textPaint.color = color
+        val mid = if (captioned) r.centerY() + r.height() * 0.27f else r.centerY()
+        canvas.drawText(pk.displayLabel, cx, mid - (textPaint.descent() + textPaint.ascent()) / 2, textPaint)
     }
 
     private val iconCache = HashMap<Int, android.graphics.drawable.Drawable?>()
@@ -562,10 +558,12 @@ class KeyboardView(context: Context) : View(context) {
         else -> 0
     }
 
+    private val micPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
     /** Small microphone glyph drawn with primitives (no emoji). */
-    private fun drawMicIcon(canvas: Canvas, cx: Float, cy: Float, s: Float) {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = theme.hint
+    private fun drawMicIcon(canvas: Canvas, cx: Float, cy: Float, s: Float, color: Int) {
+        val p = micPaint
+        p.color = color
         p.style = Paint.Style.FILL
         // capsule body
         canvas.drawRoundRect(
@@ -679,7 +677,7 @@ class KeyboardView(context: Context) : View(context) {
         } else {
             longPressPointerId = id
             handler.postDelayed(longPressRunnable, longPressTimeout)
-            if (showPreview && key.def.code == 0) showPreview(key)
+            if (look.preview && key.def.code == 0 && key.def.icon == 0) showPreview(key)
         }
     }
 
@@ -730,6 +728,7 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun onPointerUp(id: Int) {
         val st = pointers.remove(id) ?: return
+        st.key?.releasedAt = android.os.SystemClock.uptimeMillis()
         if (id == longPressPointerId) {
             handler.removeCallbacks(longPressRunnable)
             longPressPointerId = -1
@@ -889,9 +888,10 @@ class KeyboardView(context: Context) : View(context) {
         container.orientation = LinearLayout.VERTICAL
         container.layoutDirection = View.LAYOUT_DIRECTION_LTR
         val bg = GradientDrawable()
-        bg.setColor(theme.keyPressed)
-        bg.cornerRadius = 8 * density
+        bg.setColor(look.popup or (0xFF shl 24))
+        bg.cornerRadius = popupRadius()
         container.background = bg
+        container.elevation = 6 * density
         val views = ArrayList<TextView>()
         var i = 0
         for (r in 0 until rowsCount) {
@@ -903,7 +903,7 @@ class KeyboardView(context: Context) : View(context) {
                 val tv = TextView(context)
                 tv.text = chars[i]
                 tv.gravity = Gravity.CENTER
-                tv.setTextColor(theme.text)
+                tv.setTextColor(look.onPopup)
                 tv.textSize = if (chars[i].length > 2) 14f else 22f
                 tv.typeface = labelTypeface
                 tv.maxLines = 1
@@ -970,10 +970,10 @@ class KeyboardView(context: Context) : View(context) {
         container.orientation = LinearLayout.VERTICAL
         container.layoutDirection = View.LAYOUT_DIRECTION_LTR
         val bg = GradientDrawable()
-        // menus take the key colours so they match any custom theme
-        bg.setColor(keyFillColor)
-        bg.cornerRadius = 12 * density
+        bg.setColor(look.popup or (0xFF shl 24))
+        bg.cornerRadius = 20 * density
         container.background = bg
+        container.elevation = 10 * density
 
         val views = ArrayList<TextView>()
         var i = 0
@@ -987,7 +987,7 @@ class KeyboardView(context: Context) : View(context) {
                 val tv = TextView(context)
                 tv.text = labels[i]
                 tv.gravity = Gravity.CENTER
-                tv.setTextColor(labelColor)
+                tv.setTextColor(look.onPopup)
                 tv.maxLines = 1
                 val iconRes = icons?.getOrNull(i) ?: 0
                 if (iconRes != 0) {
@@ -998,7 +998,7 @@ class KeyboardView(context: Context) : View(context) {
                     } catch (_: Exception) { null }
                     if (d != null) {
                         androidx.core.graphics.drawable.DrawableCompat
-                            .setTint(d, labelColor)
+                            .setTint(d, look.onPopup)
                         val sz = (26 * density).toInt()
                         d.setBounds(0, 0, sz, sz)
                         tv.setCompoundDrawables(null, d, null, null)
@@ -1064,14 +1064,15 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun highlightGrid() {
         for ((i, tv) in gridViews.withIndex()) {
-            if (i == gridIndex) {
-                val d = GradientDrawable()
-                d.setColor(theme.accent)
-                d.cornerRadius = 10 * density
-                tv.background = d
-            } else {
-                tv.background = null
-            }
+            val on = i == gridIndex
+            tv.background = if (!on) null else android.graphics.drawable.InsetDrawable(
+                GradientDrawable().apply {
+                    setColor(look.accent)
+                    cornerRadius = 15 * density
+                }, (4 * density).toInt())
+            val fg = if (on) look.onAccent else look.onPopup
+            tv.setTextColor(fg)
+            tv.compoundDrawables[1]?.let { androidx.core.graphics.drawable.DrawableCompat.setTint(it, fg) }
         }
     }
 
@@ -1106,14 +1107,12 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun highlightAlt() {
         for ((i, tv) in altViews.withIndex()) {
-            if (i == altIndex) {
-                val d = GradientDrawable()
-                d.setColor(theme.accent)
-                d.cornerRadius = 8 * density
-                tv.background = d
-            } else {
-                tv.background = null
+            val on = i == altIndex
+            tv.background = if (!on) null else GradientDrawable().apply {
+                setColor(look.accent)
+                cornerRadius = popupRadius()
             }
+            tv.setTextColor(if (on) look.onAccent else look.onPopup)
         }
     }
 
@@ -1124,22 +1123,84 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     // -------------------------------------------------------------- preview
+    private fun popupRadius(): Float = (look.radiusDp + 4f).coerceIn(8f, 18f) * density
+
+    /**
+     * The enlarged letter over a pressed key.
+     *
+     * It used to be a window of its own, opened and closed for every letter;
+     * a window costs several milliseconds each way, which is exactly the
+     * time fast typing does not have. Now it is a drawing in the overlay of
+     * the keyboard's own window ([previewHost]), so showing it costs one
+     * redraw. Only where there is no room above the keys (the suggestion bar
+     * is off) does the old window step in.
+     */
+    var previewHost: android.view.ViewGroup? = null
+
+    private inner class PreviewDrawable : android.graphics.drawable.Drawable() {
+        var label = ""
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        private val r = RectF()
+        override fun draw(c: Canvas) {
+            val rad = popupRadius()
+            r.set(bounds)
+            paint.color = (look.shadow and 0x00FFFFFF) or (0x50 shl 24)
+            r.offset(0f, 1.5f * density)
+            c.drawRoundRect(r, rad, rad, paint)
+            r.set(bounds)
+            paint.color = look.popup or (0xFF shl 24)
+            c.drawRoundRect(r, rad, rad, paint)
+            tp.typeface = labelTypeface
+            tp.textSize = 30f * resources.displayMetrics.scaledDensity
+            val m = tp.measureText(label)
+            if (m > r.width() * 0.86f) tp.textSize *= r.width() * 0.86f / m
+            tp.color = look.onPopup
+            c.drawText(label, r.centerX(), r.centerY() - (tp.descent() + tp.ascent()) / 2, tp)
+        }
+        override fun setAlpha(a: Int) {}
+        override fun setColorFilter(f: android.graphics.ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    private var previewDrawable: PreviewDrawable? = null
+    private var previewOn: android.view.ViewGroup? = null
+
     private fun showPreview(key: PlacedKey) {
         dismissPreview()
+        val w = max(key.rect.width(), 48 * density).toInt()
+        val h = (key.rect.height() * 1.1f).toInt().coerceIn((44 * density).toInt(), (72 * density).toInt())
+        val host = previewHost
+        if (host != null && host.isAttachedToWindow) {
+            val a = IntArray(2); val b = IntArray(2)
+            getLocationInWindow(a); host.getLocationInWindow(b)
+            val ox = a[0] - b[0]; val oy = a[1] - b[1]
+            if (oy >= 34 * density || key.rect.top + oy - h >= 0) {
+                val d = previewDrawable ?: PreviewDrawable().also { previewDrawable = it }
+                d.label = key.displayLabel
+                val left = (ox + key.rect.centerX() - w / 2f).toInt().coerceIn(0, max(0, host.width - w))
+                val top = max(0, (oy + key.rect.top - h - 4 * density).toInt())
+                d.setBounds(left, top, left + w, top + h)
+                host.overlay.add(d)
+                d.invalidateSelf()
+                previewOn = host
+                return
+            }
+        }
         val tv = TextView(context)
         tv.text = key.displayLabel
         tv.gravity = Gravity.CENTER
-        tv.setTextColor(theme.text)
+        tv.setTextColor(look.onPopup)
         tv.textSize = 30f
         tv.typeface = labelTypeface
         val bg = GradientDrawable()
-        bg.setColor(theme.keyPressed)
-        bg.cornerRadius = 8 * density
+        bg.setColor(look.popup or (0xFF shl 24))
+        bg.cornerRadius = popupRadius()
         tv.background = bg
-        val w = max(key.rect.width(), 48 * density).toInt()
-        val h = (key.rect.height() * 1.1f).toInt()
         val popup = PopupWindow(tv, w, h, false)
         popup.isClippingEnabled = false
+        popup.isTouchable = false
         val loc = IntArray(2)
         getLocationInWindow(loc)
         val x = loc[0] + key.rect.centerX() - w / 2f
@@ -1149,6 +1210,8 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun dismissPreview() {
+        previewOn?.let { h -> previewDrawable?.let { h.overlay.remove(it) } }
+        previewOn = null
         previewPopup?.dismiss()
         previewPopup = null
     }

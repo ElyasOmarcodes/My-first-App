@@ -50,17 +50,9 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         private val SENTENCE_END = setOf(".", "!", "?", "؟", "۔", "\n")
         /** Marks inside a sentence that keep the word sequence going. */
         private val SOFT_PUNCT = setOf(",", "،", "؛", ";", ":")
-        /** Candidates weighed for an auto-correction (the strip shows six). */
-        private const val CANDIDATE_POOL = 12
-        /** The typed word itself, as a candidate, on the likelihood scale:
-         *  about as likely as a dictionary word seen a couple of times. */
-        private const val VERBATIM_LIKELIHOOD = 40
         /** How long a separator waits for a correction the strip has not
          *  shown yet (AOSP waits up to 200 ms); after that, no correction. */
         private const val TARGET_WAIT_MS = 150L
-        /** Log-frequency points one unit of slip costs when weighing a
-         *  replacement (70 ≈ a factor of 5.7 per everyday slip). */
-        private const val LIKELIHOOD_PER_EDIT = 70f
     }
 
     private enum class Mode {
@@ -68,7 +60,6 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     }
 
     private var keyboardView: KeyboardView? = null
-    private var emojiPanel: EmojiPanel? = null
     private var emojiHolder: android.widget.FrameLayout? = null
     private val emojiQuery = StringBuilder()
     private var emojiKeywords: List<Pair<String, List<String>>>? = null
@@ -146,8 +137,6 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
      *  not sent. */
     private var lastWasDelete = false
     private var lastDataVersion = -1
-    private var bestCandidate: WordStore.Cand? = null
-    private val confusionMaps = HashMap<String, Map<Char, Set<Char>>>()
 
     private var clipStore: ClipboardStore? = null
     // clip chip: with clip_chip_repeat OFF the chip disappears after one use
@@ -172,9 +161,6 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
 
     private fun autoTextStore(): AutoTextStore =
         autoTexts.getOrPut(lang.code) { AutoTextStore(this, lang.code) }
-
-    private fun confusion(): Map<Char, Set<Char>> =
-        confusionMaps.getOrPut(lang.code) { Layouts.confusionMap(lang) }
 
     // ------------------------------------------------------- spatial model
     /**
@@ -367,6 +353,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             )
         )
         rootView = root
+        kv.previewHost = root
         // re-measure the gap whenever the system insets change (rotation,
         // switching between gesture and 3-button navigation, etc.) or the
         // keyboard moves on screen
@@ -520,7 +507,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     /** The bar is gone when switched off — but shown while resizing, since
      *  the resize handle lives on it. */
     private fun applyStripVisibility() {
-        stripFrame?.visibility = if (suggestionBarOn || resizeMode) View.VISIBLE else View.GONE
+        showStrip()
     }
 
     private fun toggleResizeMode() {
@@ -528,7 +515,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         applyStripVisibility()
         val kv = keyboardView
         val density = resources.displayMetrics.density
-        val accent = kv?.theme?.accent ?: 0xFF4FA3FF.toInt()
+        val accent = kv?.look?.accent ?: 0xFF4FA3FF.toInt()
 
         if (resizeMode) {
             keyHeightExact = baseKeyHeightDp.toFloat()
@@ -538,7 +525,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             pillBg.cornerRadius = 13 * density
             resizePill?.background = pillBg
             resizePill?.setImageDrawable(
-                tintedIcon(R.drawable.ic_drag_handle, 0xFFFFFFFF.toInt(),
+                tintedIcon(R.drawable.ic_drag_handle, kv?.look?.onAccent ?: 0xFFFFFFFF.toInt(),
                     (18 * density).toInt())
             )
             resizeLine?.visibility = View.VISIBLE
@@ -557,33 +544,6 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             rebuildKeyboard()
         }
         updateSuggestions()
-    }
-
-    /** Apply user custom key colours + gradients (or fall back to the theme). */
-    private fun applyCustomColors(
-        kv: KeyboardView,
-        p: android.content.SharedPreferences
-    ) {
-        val custom = p.getBoolean("col_custom", false)
-        kv.customColors = custom
-        if (custom) {
-            val t = kv.theme
-            kv.colKeyFill = p.getInt("col_key", t.keyFill)
-            kv.colKeyFill2 =
-                if (KeyboardView.gradientOn(p, "col_key_mode", "col_key_grad_on"))
-                    p.getInt("col_key_grad", 0) else 0
-            kv.colKeyGradStyle = p.getString("col_key_grad_style", "linear") ?: "linear"
-            kv.colKeyGradDir = p.getString("col_key_grad_dir", "v") ?: "v"
-            kv.colSpecialFill = p.getInt("col_special", t.specialFill)
-            kv.colSpecialFill2 =
-                if (KeyboardView.gradientOn(p, "col_special_mode", "col_special_grad_on"))
-                    p.getInt("col_special_grad", 0) else 0
-            kv.colSpecialGradStyle = p.getString("col_special_grad_style", "linear") ?: "linear"
-            kv.colSpecialGradDir = p.getString("col_special_grad_dir", "v") ?: "v"
-            kv.colTextColor = p.getInt("col_text", t.text)
-            kv.colHintColor = p.getInt("col_hint", t.hint)
-            kv.colBg = p.getInt("col_bg", t.background)
-        }
     }
 
     /** A round-fill vector drawable, tinted and sized (for panel chrome). */
@@ -1066,8 +1026,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         syncAppLocale()
         val p = PreferenceManager.getDefaultSharedPreferences(this)
         val kv = keyboardView ?: return
-        kv.theme = KeyboardView.themeByName(p.getString("theme", "dark") ?: "dark")
-        applyCustomColors(kv, p)
+        kv.look = KbLook.from(this, p)
         val landscape =
             isLandscapeNow()
         baseKeyHeightDp = if (landscape) {
@@ -1084,15 +1043,6 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         // short landscape rows would shrink the letters; keep them readable
         kv.minLabelRowDp = if (landscape) 50f else 0f
         kv.arrowRowScale = p.getInt("arrow_height", 69) / 100f
-        kv.fontScale = p.getInt("font_scale", 64) / 100f
-        kv.hintScale = p.getInt("hint_scale", 96) / 100f
-        kv.cornerRadiusDp = p.getInt("corner_radius", 6)
-        kv.keyGapDp = p.getInt("key_gap", 2) / 1.33f
-        kv.showHints = p.getBoolean("hints", true)
-        kv.showPreview = p.getBoolean("preview", true)
-        kv.keyBorder = p.getBoolean("key_border", false)
-        kv.labelTypeface = if (p.getBoolean("key_font_vazir", false)) Fonts.get(this)
-            else android.graphics.Typeface.DEFAULT
         kv.spaceSwipeEnabled = p.getBoolean("space_swipe", true)
         // landscape splits automatically: thumbs reach both halves and the
         // middle of the screen stays visible
@@ -1159,7 +1109,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             }.start()
         }
 
-        rootView?.setBackgroundColor(kv.resolvedBackground)
+        rootView?.setBackgroundColor(kv.look.bg)
         suggestionBarOn = p.getBoolean("suggestion_bar", true)
         applyStripVisibility()
     }
@@ -1178,17 +1128,15 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         }
     }
 
-    /** Control-panel bottom row: the space bar and its neighbours are
-     *  replaced by Undo/Redo (restore wrongly deleted text). */
-    private fun buildEditBottomRow(): List<KeyDef> {
-        val symLabel = if (lang.digits[0] == '0') "?123" else "۱۲۳"
-        return listOf(
-            KeyDef(symLabel, code = Keys.SYM, width = 1.5f),
-            KeyDef("Undo", code = Keys.UNDO, width = 3f),
-            KeyDef("Redo", code = Keys.REDO, width = 3f),
-            KeyDef(enterLabel(), null, listOf(SHIFT_ENTER), code = Keys.ENTER, width = 1.5f, hint = SHIFT_ENTER)
-        )
-    }
+    /** Control-panel bottom row: back to the letters, Undo/Redo (restore
+     *  wrongly deleted text), space and enter. */
+    private fun buildEditBottomRow(): List<KeyDef> = listOf(
+        KeyDef(abcLabel(), code = Keys.ABC, role = Keys.ROLE_ACTION),
+        KeyDef(getString(R.string.ctl_undo), code = Keys.UNDO, icon = R.drawable.ic_key_undo),
+        KeyDef(getString(R.string.ctl_redo), code = Keys.REDO, icon = R.drawable.ic_key_redo),
+        KeyDef("", code = Keys.DELETE, repeatable = true),
+        KeyDef("↵", code = Keys.ENTER)
+    )
 
     /** Back-to-letters label: ZWNJ keeps the Arabic letters unjoined. */
     private fun abcLabel(): String = if (lang.rtl) "اب‌ت" else "Abc"
@@ -1241,7 +1189,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 if (arrowsOn) rows.add(arrowRow())
             }
             Mode.EDIT -> {
-                rows.addAll(Layouts.editPanel())
+                rows.addAll(Layouts.editPanel(this))
                 rows.add(buildEditBottomRow())
             }
             Mode.NUMPAD -> rows.addAll(Layouts.numPad(lang, enterLabel()))
@@ -1285,6 +1233,11 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     private fun heightUnits(rowsCount: Int, withArrows: Boolean): Float =
         rowsCount + (if (withArrows) keyboardView?.arrowRowScale ?: 1f else 0f)
 
+    private fun showStrip() {
+        val page = mode == Mode.EMOJI || mode == Mode.KAOMOJI || mode == Mode.CLIPBOARD
+        stripFrame?.visibility = if (resizeMode || (suggestionBarOn && !page)) View.VISIBLE else View.GONE
+    }
+
     private fun rebuildKeyboard() {
         val kv = keyboardView ?: return
         if (mode == Mode.EMOJI) {
@@ -1300,6 +1253,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             return
         }
         kv.visibility = View.VISIBLE
+        showStrip()
         if (mode == Mode.EMOJI_SEARCH) {
             // results panel on top, keys below — both visible at once
             showEmojiSearchPanel()
@@ -1327,213 +1281,75 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         applyBottomGap()
     }
 
-    private fun showClipboardPanel() {
-        val kv = keyboardView ?: return
+    // --------------------------------------------------------------- pages
+    /** Put a page where the keys were. It takes the strip's room too — it has
+     *  its own bar — so the keyboard's height does not change. */
+    private fun showPage(page: View) {
         val holder = emojiHolder ?: return
-        kv.visibility = View.GONE
-        val density = resources.displayMetrics.density
-        val theme = kv.theme
-
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-        root.layoutDirection = View.LAYOUT_DIRECTION_LTR
-        root.setBackgroundColor(kv.resolvedBackground)
-
-        // header: title + clear-all
-        val header = LinearLayout(this)
-        header.orientation = LinearLayout.HORIZONTAL
-        fun headerBtn(text: String, iconRes: Int, weight: Float, click: () -> Unit): TextView {
-            val tv = TextView(this)
-            tv.text = text
-            tv.gravity = android.view.Gravity.CENTER
-            tv.textSize = 15f
-            tv.typeface = Fonts.get(tv.context)
-            tv.setTextColor(theme.text)
-            if (iconRes != 0) {
-                val d = tintedIcon(iconRes, theme.text, (18 * density).toInt())
-                tv.setCompoundDrawables(d, null, null, null)
-                tv.compoundDrawablePadding = (4 * density).toInt()
-            }
-            tv.setOnClickListener { click() }
-            header.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight))
-            return tv
-        }
-        headerBtn(getString(R.string.clip_back), R.drawable.ic_key_back, 1f) {
-            mode = Mode.LETTERS; rebuildKeyboard(); updateSuggestions()
-        }
-        val title = headerBtn(getString(R.string.clip_title), 0, 2f) {}
-        title.setTextColor(theme.hint)
-        headerBtn(getString(R.string.clip_clear), R.drawable.ic_key_trash, 1f) {
-            clipboardStore().clear()
-            mode = Mode.CLIPBOARD
-            rebuildKeyboard()
-        }
-        root.addView(header, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, (42 * density).toInt()))
-
-        // items: 3-column grid; the pin in a cell's corner keeps that item
-        val scroll = android.widget.ScrollView(this)
-        val grid = android.widget.GridLayout(this)
-        grid.columnCount = 3
-        grid.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        val items = clipboardStore().all()
-        if (items.isEmpty()) {
-            val tv = TextView(this)
-            tv.text = getString(R.string.clip_empty)
-            tv.setTextColor(theme.hint)
-            tv.textSize = 15f
-            tv.typeface = Fonts.get(tv.context)
-            tv.gravity = android.view.Gravity.CENTER
-            tv.setPadding((10 * density).toInt(), (30 * density).toInt(),
-                (10 * density).toInt(), 0)
-            scroll.addView(tv)
-        } else {
-            val (keyCol, _) = panelColors(kv)
-            val cellMargin = (4 * density).toInt()
-            val cellW = (resources.displayMetrics.widthPixels -
-                6 * cellMargin - (16 * density).toInt()) / 3
-            for (item in items) {
-                val pinned = clipboardStore().isPinned(item)
-                val cell = android.widget.FrameLayout(this)
-                val bg = android.graphics.drawable.GradientDrawable()
-                bg.setColor(keyCol)
-                bg.cornerRadius = 12 * density
-                if (pinned) bg.setStroke((1.5f * density).toInt(), theme.accent)
-                cell.background = bg
-
-                val tv = TextView(this)
-                tv.text = item.take(110)
-                tv.maxLines = 3
-                tv.ellipsize = android.text.TextUtils.TruncateAt.END
-                tv.setTextColor(theme.text)
-                tv.textSize = 12.5f
-                tv.typeface = Fonts.get(tv.context)
-                tv.setPadding((10 * density).toInt(), (22 * density).toInt(),
-                    (10 * density).toInt(), (8 * density).toInt())
-                cell.addView(tv, android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
-
-                val pin = android.widget.ImageView(this)
-                pin.setImageDrawable(tintedIcon(
-                    R.drawable.ic_key_pin,
-                    if (pinned) theme.accent else (theme.hint and 0x88FFFFFF.toInt()),
-                    (15 * density).toInt()))
-                pin.setPadding((6 * density).toInt(), (6 * density).toInt(),
-                    (6 * density).toInt(), (6 * density).toInt())
-                pin.setOnClickListener {
-                    feedback()
-                    clipboardStore().togglePin(item)
-                    mode = Mode.CLIPBOARD
-                    rebuildKeyboard()
-                }
-                cell.addView(pin, android.widget.FrameLayout.LayoutParams(
-                    (28 * density).toInt(), (28 * density).toInt(),
-                    android.view.Gravity.TOP or android.view.Gravity.START))
-
-                cell.setOnClickListener {
-                    currentInputConnection?.commitText(item, 1)
-                    feedback()
-                    mode = Mode.LETTERS
-                    rebuildKeyboard()
-                    updateSuggestions()
-                }
-                cell.setOnLongClickListener {
-                    clipboardStore().remove(item)
-                    mode = Mode.CLIPBOARD
-                    rebuildKeyboard()
-                    true
-                }
-                val glp = android.widget.GridLayout.LayoutParams()
-                glp.width = cellW
-                glp.height = (78 * density).toInt()
-                glp.setMargins(cellMargin, cellMargin, cellMargin, cellMargin)
-                grid.addView(cell, glp)
-            }
-            scroll.addView(grid)
-        }
-        root.addView(scroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-
+        keyboardView?.visibility = View.GONE
         holder.removeAllViews()
-        val lettersUnits = heightUnits(lang.rows.size + 1, arrowsOn)
-        val h = (baseKeyHeightDp * lettersUnits * density).toInt()
-        holder.addView(root, android.widget.FrameLayout.LayoutParams(
+        val density = resources.displayMetrics.density
+        var h = (baseKeyHeightDp * heightUnits(lang.rows.size + 1, arrowsOn) * density).toInt()
+        if (suggestionBarOn && !resizeMode) {
+            stripFrame?.visibility = View.GONE
+            h += (40 * density).toInt()
+        }
+        holder.addView(page, android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT, h))
         holder.visibility = View.VISIBLE
         applyBottomGap()
+        KbChrome.enter(page)
     }
 
-    /** Panel colours follow the custom key colours when they are on. */
-    private fun panelColors(kv: KeyboardView): Pair<Int, Int> {
-        val p = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
-        val custom = p.getBoolean("col_custom", false)
-        val key = if (custom) p.getInt("col_key", kv.theme.keyFill) else kv.theme.keyFill
-        val special = if (custom) p.getInt("col_special", kv.theme.specialFill)
-            else kv.theme.specialFill
-        return key to special
-    }
+    private fun dock(active: Int, lk: KbLook): View = PageDock(this, lk, abcLabel(), active,
+        onCode = { onSpecial(it) },
+        onDelete = { soundKind = SOUND_DELETE; feedback(); sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) })
 
-    private fun showPanel(panel: EmojiPanel) {
-        val holder = emojiHolder ?: return
-        emojiPanel = panel
-        holder.removeAllViews()
-        val density = resources.displayMetrics.density
-        val lettersUnits = heightUnits(lang.rows.size + 1, arrowsOn)
-        val h = (baseKeyHeightDp * lettersUnits * density).toInt()
-        holder.addView(
-            panel,
-            android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, h
-            )
-        )
-        holder.visibility = View.VISIBLE
-        applyBottomGap()
+    private fun showClipboardPanel() {
+        val lk = keyboardView?.look ?: return
+        showPage(ClipPage(this, lk, clipboardStore(), dock(Keys.CLIPBOARD, lk),
+            onPaste = { t ->
+                currentInputConnection?.commitText(t, 1)
+                feedback()
+                mode = Mode.LETTERS
+                rebuildKeyboard()
+                updateSuggestions()
+            },
+            onTap = { feedback() },
+            onSettings = { openSettings("clipboard") }))
     }
 
     private fun showEmojiPanel() {
-        val kv = keyboardView ?: return
-        kv.visibility = View.GONE
-        val (keyCol, specialCol) = panelColors(kv)
-        showPanel(EmojiPanel(
-            this, kv.theme,
-            bgColor = kv.resolvedBackground,
-            keyColor = keyCol,
-            specialColor = specialCol,
-            onEmoji = { e -> currentInputConnection?.commitText(e, 1); feedback() },
-            onBack = { mode = Mode.LETTERS; rebuildKeyboard(); updateSuggestions() },
+        val lk = keyboardView?.look ?: return
+        val w = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+        showPage(GlyphPage(this, lk,
+            categories = EmojiData.categories(this),
+            titles = resources.getStringArray(R.array.emoji_families).toList(),
+            recentsKey = "emoji_recents", recentsSep = ',',
+            columns = (w / 47f).toInt().coerceIn(7, 16), itemTextSize = 26f, cards = false,
+            dock = dock(Keys.EMOJI, lk),
+            searchHint = getString(R.string.emoji_search_hint),
+            onGlyph = { e -> currentInputConnection?.commitText(e, 1); feedback() },
             onSearch = {
+                feedback()
                 emojiQuery.setLength(0)
                 mode = Mode.EMOJI_SEARCH
                 rebuildKeyboard()
                 updateEmojiSearch()
-            },
-            onDelete = { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL); feedback() }
-        ))
+            }))
     }
 
     private fun showKaomojiPanel() {
-        val kv = keyboardView ?: return
-        kv.visibility = View.GONE
-        val (keyCol, specialCol) = panelColors(kv)
-        showPanel(EmojiPanel(
-            this, kv.theme,
-            bgColor = kv.resolvedBackground,
-            keyColor = keyCol,
-            specialColor = specialCol,
-            onEmoji = { e -> currentInputConnection?.commitText(e, 1); feedback() },
-            onBack = { mode = Mode.LETTERS; rebuildKeyboard(); updateSuggestions() },
-            onSearch = null,
-            onDelete = { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL); feedback() },
+        val lk = keyboardView?.look ?: return
+        val w = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+        showPage(GlyphPage(this, lk,
             categories = KaomojiData.CATEGORIES,
-            recentsKey = "kaomoji_recents",
-            recentsSep = '\u0001',
-            columns = 3,
-            itemTextSize = 13.5f,
-            tabWidthDp = 58,
-            tabTextSize = 13f,
-            skinTones = false
-        ))
+            titles = resources.getStringArray(R.array.kaomoji_moods).toList(),
+            recentsKey = "kaomoji_recents", recentsSep = '\u0001',
+            columns = (w / 128f).toInt().coerceIn(3, 6), itemTextSize = 13.5f, cards = true,
+            dock = dock(Keys.KAOMOJI, lk), searchHint = null,
+            onGlyph = { e -> currentInputConnection?.commitText(e, 1); feedback() },
+            onSearch = {}))
     }
 
     // ------------------------------------------------------------ listener
@@ -1624,10 +1440,8 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         val trigger = newline || sep in AUTO_TRIGGERS
         val taps = ArrayList(tapAlternatives())
         val touches = if (wordTaps.size == word.length) ArrayList(wordTaps) else null
-        // the strip's closest match, for the "maybe a slip" learning hint
-        val nearest = if (bestFor == word) bestCands.firstOrNull() else null
-        val target = if (trigger && word.length >= 2 && ic != null && !isPasswordField)
-            targetFor(word, taps) else null
+        val reading = if (word.isNotEmpty() && ic != null && !isPasswordField) readingOf(word, taps) else null
+        val target = if (trigger && reading?.target != null && replaceAllowed(word)) reading.target else null
         wordBuffer.setLength(0)
         wordTaps.clear()
         wordTapAlts.clear()
@@ -1648,11 +1462,9 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 if (committed != word) {
                     queueLearn(committed, WordStore.Signal.USED, false)
                 } else {
-                    // the decoder had a close correction the user did not
-                    // take: maybe a word, maybe a slip — it needs more proof
-                    // (whether it is a dictionary word is checked when it settles)
-                    val suspect = nearest != null && !nearest.exact && nearest.cost <= 1.0f
-                    queueLearn(committed, WordStore.Signal.TYPED, suspect)
+                    // read with the touches still at hand, it looked like a
+                    // slip the keyboard left alone: not a word to learn
+                    queueLearn(committed, WordStore.Signal.TYPED, reading?.slip == true)
                 }
                 if (learnWordsOn && !noLearnField) {
                     val st = store()
@@ -1678,9 +1490,8 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             // a lone mark or emoji between words breaks the word sequence
             if (sep !in SOFT_PUNCT) ctxWords.clear()
         }
-        bestCandidate = null
         bestFor = null
-        bestCands = emptyList()
+        bestReading = null
         if (commitSep && sep.isNotEmpty()) {
             // punctuation hugs the word before it: "کلمه ،" → "کلمه،"
             if (sep in TIGHT_PUNCT && ic != null) {
@@ -1730,29 +1541,22 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     }
 
     /**
-     * Should the typed [word] be replaced on its own, and by what — the
-     * auto-replace rules of Samsung's keyboard (g50/a.shouldAutoReplace):
+     * Should the typed [word] be replaced on its own? [WordStore.analyse]
+     * decides by what and whether it is likely enough; here is where it is
+     * out of place whatever the odds:
      *
-     *  - never in fields where it does harm (password, e-mail, URL, names,
+     *  - in fields where it does harm (password, e-mail, URL, names,
      *    addresses, no-suggestion fields, apps that ask for it off);
-     *  - never for a word the user already uses (dictionary, learned, typed
-     *    earlier in this field), a shortcut, or one whose correction they
-     *    took back before (the revoked list);
-     *  - never for shapes that are deliberate: digits, - _ # @, ALL CAPS,
-     *    CamelCase, a capitalised name in mid-sentence, "x.y", possessives;
-     *  - only to a word from the bundled dictionary — never to a word only
-     *    the user taught — within two slips;
-     *  - a completion only when at least 4 letters were typed and the word
-     *    is 6 or more long;
-     *  - and only when the target is clearly the likeliest: at least twice
-     *    as likely as the runner-up when it fixes a slip, ten times as
-     *    likely otherwise.
+     *  - for a shortcut, or a word whose correction was just taken back;
+     *  - for shapes that are deliberate: digits, - _ # @, ALL CAPS,
+     *    CamelCase, a capitalised name in mid-sentence, "x.y", possessives.
      */
-    /** The checks that need only the keyboard's own state (UI thread). */
     private fun replaceAllowed(word: String): Boolean {
         if (!autocorrectOn || !suggestionsOn || noAutoReplaceField) return false
-        if (word.length < 2) return false
         if (rejectedWords.contains(word)) return false
+        // the English "i" is always written "I"
+        if (lang.code == "en" && (word == "i" || word.startsWith("i'"))) return true
+        if (word.length < 2) return false
         if (autotextOn && autoTextStore().expansionFor(word) != null) return false
         if (word.any { it.isDigit() || it in "-_#@.\"'" }) return false
         if (word.all { !it.isLetter() || it.isUpperCase() } && word.any { it.isUpperCase() }) return false
@@ -1761,45 +1565,6 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         // a capitalised word in mid-sentence is a name
         if (word[0].isUpperCase() && ctxWords.isNotEmpty()) return false
         return true
-    }
-
-    /** The dictionary half of the decision (suggestion thread). */
-    private fun pickTarget(
-        s: WordStore, word: String, cands: List<WordStore.Cand>,
-        conf: Map<Char, Set<Char>>, taps: List<List<Pair<Char, Float>>>,
-        ctx: List<String> = emptyList()
-    ): WordStore.Cand? {
-        if (cands.isEmpty()) return null
-        if (s.contains(word) || s.isLearnedVisible(word) || s.inSession(word) || s.isRevoked(word)) return null
-        // how likely each candidate is as THE word, on the log-frequency
-        // scale: frequency minus the slips it takes to get there
-        val readings = HashMap<String, WordStore.Reading>()
-        for (c in cands) if (c.word !in readings) readings[c.word] = s.replaceReading(word, c.word, conf, taps)
-        // spatial + language, as a decoder scores them: the word's frequency,
-        // what the user's own sequences say about it after the words before,
-        // minus the slips the touches would have to be
-        val bonus = HashMap<String, Int>()
-        for (c in cands) if (c.word !in bonus) bonus[c.word] = s.sequenceBonus(ctx, c.word)
-        fun lk(c: WordStore.Cand) = c.freq + bonus.getValue(c.word) -
-            (readings.getValue(c.word).cost * LIKELIHOOD_PER_EDIT).toInt()
-        fun eligible(c: WordStore.Cand): Boolean {
-            val r = readings.getValue(c.word)
-            if (!c.static || !r.withinLimits || c.word.equals(word, ignoreCase = true)) return false
-            // a completion only from 4 typed letters and for words of 6+
-            return r.completion == 0 || (word.length >= 4 && c.word.length >= 6)
-        }
-        val target = cands.filter { eligible(it) }.maxByOrNull { lk(it) } ?: return null
-        val rival = cands.filter { it.word != target.word }.maxByOrNull { lk(it) }
-        // log-frequency points: 40 per factor e, so ×2 ≈ 28 and ×10 ≈ 92;
-        // a pure completion (no slip fixed) needs the larger margin
-        val r = readings.getValue(target.word)
-        val need = if (r.cost - r.completion * 2.0f > 0.001f) 28 else 92
-        // the word exactly as typed competes too (Fluency's verbatim
-        // candidate): an unknown word is still likelier than a far-fetched
-        // reading of it, so "سټوری" is left alone instead of becoming "سولې"
-        if (lk(target) - VERBATIM_LIKELIHOOD < need) return null
-        if (rival != null && lk(target) - lk(rival) < need) return null
-        return target
     }
 
     /** Give the replacement the typed word's capitalisation. */
@@ -2422,66 +2187,44 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         val kv = keyboardView ?: return
         val holder = emojiHolder ?: return
         val density = resources.displayMetrics.density
-        val theme = kv.theme
-        val (keyCol, specialCol) = panelColors(kv)
+        val lk = kv.look
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.layoutDirection = View.LAYOUT_DIRECTION_LTR
-        root.setBackgroundColor(kv.resolvedBackground)
+        root.setBackgroundColor(lk.bg)
 
-        // ---- header: back | search field | clear
+        // ---- header: back | search field with its own clear button
         val header = LinearLayout(this)
         header.orientation = LinearLayout.HORIZONTAL
         header.gravity = android.view.Gravity.CENTER_VERTICAL
-
-        fun iconBtn(iconRes: Int, click: () -> Unit): View {
-            val iv = android.widget.ImageView(this)
-            iv.setImageDrawable(tintedIcon(iconRes, theme.text, (20 * density).toInt()))
-            iv.scaleType = android.widget.ImageView.ScaleType.CENTER
-            val bg = android.graphics.drawable.GradientDrawable()
-            bg.setColor(specialCol)
-            bg.cornerRadius = 10 * density
-            iv.background = bg
-            iv.setOnClickListener { click() }
-            return iv
-        }
-
-        val btnLp = LinearLayout.LayoutParams((44 * density).toInt(), (38 * density).toInt())
-        btnLp.setMargins((4 * density).toInt(), 0, (4 * density).toInt(), 0)
-        header.addView(iconBtn(R.drawable.ic_key_back) {
+        header.setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
+        header.addView(KbChrome.fnButton(this, lk, R.drawable.ic_key_back, null) {
             feedback()
             emojiQuery.setLength(0)
             mode = Mode.EMOJI
             rebuildKeyboard()
-        }, btnLp)
+        }, LinearLayout.LayoutParams((46 * density).toInt(), (38 * density).toInt()))
 
         val field = TextView(this)
         field.maxLines = 1
-        field.textSize = 16f
+        field.textSize = 15.5f
         field.typeface = Fonts.get(field.context)
         field.gravity = android.view.Gravity.CENTER_VERTICAL
-        field.setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
-        val fieldBg = android.graphics.drawable.GradientDrawable()
-        fieldBg.setColor(keyCol)
-        fieldBg.cornerRadius = 19 * density
-        field.background = fieldBg
+        field.setPadding((14 * density).toInt(), 0, (14 * density).toInt(), 0)
+        field.setCompoundDrawables(
+            KbChrome.icon(this, R.drawable.ic_key_search, lk.accent, (18 * density).toInt()), null, null, null)
+        field.compoundDrawablePadding = (8 * density).toInt()
+        field.background = KbChrome.flat(lk.card, 19 * density, lk.accent, (1.5f * density).toInt())
         // the query is whatever the user typed — Pashto, Farsi, English…
         field.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
         emojiSearchField = field
         val fieldLp = LinearLayout.LayoutParams(0, (38 * density).toInt(), 1f)
+        fieldLp.marginStart = (8 * density).toInt()
         header.addView(field, fieldLp)
 
-        header.addView(iconBtn(R.drawable.ic_key_backspace) {
-            feedback()
-            if (emojiQuery.isNotEmpty()) {
-                emojiQuery.setLength(emojiQuery.length - 1)
-                updateEmojiSearch()
-            }
-        }, btnLp)
-
         root.addView(header, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, (46 * density).toInt()))
+            LinearLayout.LayoutParams.MATCH_PARENT, (48 * density).toInt()))
 
         // ---- results: a scrollable grid, two rows tall
         val grid = android.widget.GridView(this)
@@ -2513,7 +2256,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             position: Int, convertView: View?, parent: android.view.ViewGroup?
         ): View {
             val density = resources.displayMetrics.density
-            val theme = keyboardView?.theme
+            val lk = keyboardView?.look
             val cell = (convertView as? EmojiCell) ?: EmojiCell(this@MultilingIME).apply {
                 maxLines = 1
                 gravity = android.view.Gravity.CENTER
@@ -2522,7 +2265,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             }
             val e = emojiResults[position]
             cell.text = e
-            theme?.let { cell.setTextColor(it.text); cell.markColor = it.hint }
+            lk?.let { cell.setTextColor(it.text); cell.markColor = it.hint }
             cell.hasMore = EmojiData.variantsOf(this@MultilingIME, e).isNotEmpty()
             cell.setOnClickListener {
                 currentInputConnection?.commitText(e, 1)
@@ -2535,15 +2278,15 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     /** Re-run the query and refresh the field and the result grid. */
     private fun updateEmojiSearch() {
         val q = emojiQuery.toString()
-        val theme = keyboardView?.theme
+        val lk = keyboardView?.look
         emojiSearchField?.let { f ->
             if (q.isEmpty()) {
                 f.text = getString(R.string.emoji_search_hint)
-                theme?.let { f.setTextColor(it.hint) }
+                lk?.let { f.setTextColor(it.onCardDim) }
             } else {
                 // a caret so the field reads as a live text box
                 f.text = q + "|"
-                theme?.let { f.setTextColor(it.text) }
+                lk?.let { f.setTextColor(it.onCard) }
             }
         }
         emojiResults = if (q.isEmpty()) emptyList() else rankEmoji(q)
@@ -2636,13 +2379,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     )
 
     /** What the dictionary said about one typed word (worker thread). */
-    private class DictResult(
-        val typedIsKnown: Boolean,
-        val cands: List<WordStore.Cand>,
-        val next: List<String>,
-        /** What space would put in place of the typed word, if anything. */
-        val target: WordStore.Cand? = null
-    )
+    private class DictResult(val reading: WordStore.Reading?, val next: List<String>)
 
     /**
      * Suggestions are worked out on their own thread, the way AOSP's
@@ -2666,10 +2403,9 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     private fun onWorker(block: () -> Unit) {
         suggWorker.post { try { block() } catch (_: Exception) {} }
     }
-    /** The word [bestCandidate] / [bestCands] were computed for. */
+    /** The last typed word the dictionary has answered for, and its answer. */
     private var bestFor: String? = null
-    /** The strip's candidates for [bestFor] (they decide auto-replace). */
-    private var bestCands: List<WordStore.Cand> = emptyList()
+    private var bestReading: WordStore.Reading? = null
 
     private fun buildSuggestions() {
         val bar = suggestionBar ?: return
@@ -2678,8 +2414,8 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             // in emoji search the query lives in the panel's own field, so the
             // strip stays empty instead of showing word suggestions for it;
             // with word suggestions off (or a password) it keeps its actions
-            bestCandidate = null
             bestFor = null
+            bestReading = null
             bar.removeAllViews()
             if (mode != Mode.EMOJI_SEARCH) keyboardView?.let { showActionRow(bar, it) }
             return
@@ -2689,28 +2425,18 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         val ctx = ArrayList(ctxWords)
         val seeds = seedDictOn
         val bigrams = bigramsOn && predictNext
-        val conf = confusion()
         val taps = ArrayList(tapAlternatives())
         // main-thread parts: the clipboard and the AutoText list are cheap
         // and owned by this thread
         val clip = if (prefix.isEmpty()) clipChipText() else null
         val autos = if (prefix.isNotEmpty() && autotextOn) autoTextStore().matching(prefix, 3)
             else emptyList()
-        val mayReplace = prefix.isNotEmpty() && replaceAllowed(prefix)
         suggWorker.post {
             // typing ran ahead: a newer request is queued, skip this one
             if (gen != suggGen) return@post
             val r = try {
-                if (prefix.isEmpty()) DictResult(false, emptyList(),
-                    if (bigrams) store.suggestNext(ctx, 4, seeds) else emptyList())
-                else {
-                    val known = store.contains(prefix)
-                    // a wider pool decides the correction than the strip shows:
-                    // the likeliest reading need not rank in the strip's top six
-                    val pool = store.suggestSmart(prefix, CANDIDATE_POOL, seeds, conf, taps)
-                    DictResult(known, pool.take(6), emptyList(),
-                        if (!known && mayReplace) pickTarget(store, prefix, pool, conf, taps, ctx) else null)
-                }
+                if (prefix.isEmpty()) DictResult(null, if (bigrams) store.predict(ctx, 5, seeds) else emptyList())
+                else DictResult(store.analyse(prefix, ctx, taps, 10, seeds), emptyList())
             } catch (_: Exception) { return@post }
             suggHandler.post {
                 if (gen != suggGen) return@post
@@ -2739,15 +2465,18 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         for ((iconRes, code) in actions) {
             val iv = android.widget.ImageView(this)
             // the resize icon turns accent-blue while resize mode is on
-            val active = code == Keys.RESIZE && resizeMode
-            iv.setImageDrawable(
-                tintedIcon(
-                    iconRes,
-                    if (active) kv.theme.accent else kv.theme.hint,
-                    (21 * density).toInt()
-                )
-            )
+            val active = (code == Keys.RESIZE && resizeMode) ||
+                (code == Keys.EDIT_PANEL && mode == Mode.EDIT) ||
+                (code == Keys.CLIPBOARD && mode == Mode.CLIPBOARD) ||
+                (code == Keys.NUMPAD && mode == Mode.NUMPAD) ||
+                (code == Keys.EMOJI && (mode == Mode.EMOJI || mode == Mode.KAOMOJI))
+            val lk = kv.look
+            iv.setImageDrawable(tintedIcon(iconRes, if (active) lk.onAccent else lk.text, (21 * density).toInt()))
             iv.scaleType = android.widget.ImageView.ScaleType.CENTER
+            val r = 14 * density
+            iv.background = android.graphics.drawable.InsetDrawable(
+                KbChrome.ripple(if (active) KbChrome.flat(lk.accent, r) else null, lk.text, r),
+                (6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
             iv.setOnClickListener { onSpecial(code) }
             val lp = LinearLayout.LayoutParams(
                 stripW / actions.size, LinearLayout.LayoutParams.MATCH_PARENT
@@ -2770,24 +2499,20 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     }
 
     /**
-     * The replacement for [word] when space (or a mark) ends it: the strip's
-     * answer when it is current, else asked of the worker — ahead of any
-     * queued search — and waited for briefly, as AOSP's keyboard does before
-     * committing. If it does not come in time the word stays as typed:
-     * a missed correction is better than a frozen key.
+     * What the dictionary makes of [word] now that space (or a mark) ends
+     * it: the strip's answer when it is current, else asked of the worker —
+     * ahead of any queued search — and waited for briefly, as AOSP's
+     * keyboard does before committing. If it does not come in time the word
+     * stays as typed: a missed correction is better than a frozen key.
      */
-    private fun targetFor(word: String, taps: List<List<Pair<Char, Float>>>): WordStore.Cand? {
-        if (bestFor == word) return bestCandidate
-        if (!suggestionsOn || word.length < 2 || !replaceAllowed(word)) return null
+    private fun readingOf(word: String, taps: List<List<Pair<Char, Float>>>): WordStore.Reading? {
+        if (bestFor == word) return bestReading
+        if (!suggestionsOn) return null
         val s = store()
         if (!s.isReady) return null
-        val conf = confusion()
         val seeds = seedDictOn
         val ctx = ArrayList(ctxWords)
-        val task = java.util.concurrent.FutureTask {
-            if (s.contains(word)) null
-            else pickTarget(s, word, s.suggestSmart(word, CANDIDATE_POOL, seeds, conf, taps), conf, taps, ctx)
-        }
+        val task = java.util.concurrent.FutureTask { s.analyse(word, ctx, taps, 10, seeds) }
         if (!suggWorker.postAtFrontOfQueue(task)) return null
         return try {
             task.get(TARGET_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -2801,9 +2526,11 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         val bar = suggestionBar ?: return
         val kv = keyboardView ?: return
         bar.removeAllViews()
-        bestCandidate = null
         bestFor = prefix
-        bestCands = if (r.typedIsKnown) emptyList() else r.cands
+        bestReading = r.reading
+        val reading = r.reading
+        // what space will put in the word's place, if anything
+        val target = reading?.target?.takeIf { replaceAllowed(prefix) }
         val items = ArrayList<SuggItem>()
         val STYLE_NORMAL = 0
         val STYLE_ACCENT = 1
@@ -2812,12 +2539,12 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         if (prefix.isEmpty()) {
             clip?.let { items.add(SuggItem(it, STYLE_ACCENT, isClip = true)) }
             for (w in r.next) items.add(SuggItem(w, STYLE_NORMAL))
-        } else if (r.typedIsKnown) {
+        } else if (reading?.known == true && target == null) {
             // the typed word is itself a valid word: highlight IT and never
             // auto-replace it; similar words are only tappable extras
             items.add(SuggItem(prefix, STYLE_ACCENT))
             for (e in autos) items.add(SuggItem(e, STYLE_NORMAL, isAutoText = true))
-            for (c in r.cands) items.add(SuggItem(c.word, STYLE_NORMAL))
+            for (c in reading.cands) items.add(SuggItem(c.word, STYLE_NORMAL))
         } else {
             // unknown word: the word space would put in its place leads in
             // blue; with no confident target nothing is blue and space keeps
@@ -2825,10 +2552,8 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             // save it).
             items.add(SuggItem(prefix, STYLE_TYPED))
             for (e in autos) items.add(SuggItem(e, STYLE_ACCENT, isAutoText = true))
-            val target = r.target
-            bestCandidate = target
             target?.let { items.add(SuggItem(recaseLike(prefix, it.word), STYLE_ACCENT)) }
-            for (c in r.cands) {
+            for (c in reading?.cands.orEmpty()) {
                 if (c.word != target?.word) items.add(SuggItem(c.word, STYLE_NORMAL))
             }
         }
@@ -2858,15 +2583,15 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 item.isAutoText -> text.replace(Regex("\\s*\\n\\s*"), " ")
                 else -> text
             }
-            tv.setTextColor(if (style == STYLE_ACCENT) kv.theme.accent else kv.theme.text)
+            tv.setTextColor(kv.look.text)
             if (isClip) {
                 // rounded pill with an accent stroke and soft glow fill
                 val pill = android.graphics.drawable.GradientDrawable()
-                pill.setColor(kv.theme.accent and 0x22FFFFFF)
-                pill.setStroke((1.5f * density).toInt(), kv.theme.accent)
+                pill.setColor(kv.look.accentSoft)
+                pill.setStroke((1.5f * density).toInt(), kv.look.accent)
                 pill.cornerRadius = 14 * density
                 tv.background = pill
-                tv.setTextColor(kv.theme.text)
+                tv.setTextColor(kv.look.text)
                 tv.maxWidth = (150 * density).toInt()
                 tv.ellipsize = android.text.TextUtils.TruncateAt.END
             }
@@ -2951,14 +2676,13 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         wordMenu?.dismiss()
         val kv = keyboardView ?: return
         val density = resources.displayMetrics.density
-        val theme = kv.theme
+        val lk = kv.look
 
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         val bg = android.graphics.drawable.GradientDrawable()
-        bg.setColor(if (kv.customColors && kv.colBg != 0) kv.colBg else theme.keyFill)
-        bg.cornerRadius = 12 * density
-        bg.setStroke((1 * density).toInt(), theme.accent)
+        bg.setColor(lk.popup)
+        bg.cornerRadius = 16 * density
         box.background = bg
         box.elevation = 8 * density
 
@@ -2967,7 +2691,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             tv.text = label
             tv.textSize = 14.5f
             tv.typeface = Fonts.get(tv.context)
-            tv.setTextColor(theme.text)
+            tv.setTextColor(lk.onPopup)
             tv.gravity = android.view.Gravity.CENTER_VERTICAL
             tv.setPadding((14 * density).toInt(), (12 * density).toInt(),
                 (18 * density).toInt(), (12 * density).toInt())
@@ -2987,7 +2711,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
-        row(getString(R.string.word_boost), R.drawable.ic_key_arrow_up, theme.accent) {
+        row(getString(R.string.word_boost), R.drawable.ic_key_arrow_up, lk.accent) {
             // an explicit request: trust it outright. repeat(learn) would be
             // refused now that learning rejects near-misses of real words,
             // and refusing the user's own instruction is not the intent.
@@ -3037,7 +2761,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         wordTaps.clear()
         wordTapAlts.clear()
         lastWord = ""
-        bestCandidate = null
+        bestFor = null
         feedback()
         updateSuggestions()
     }

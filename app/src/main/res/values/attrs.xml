@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Colour roles the Material theme has no name for. Set in
+     Theme.MultiKeyboard, replaced by ThemeOverlay.Hk.Accent.* -->
+<resources>
+    <attr name="hkCard" format="color" />
+    <attr name="hkCardStroke" format="color" />
+    <attr name="hkNavBar" format="color" />
+    <attr name="hkGradA" format="color" />
+    <attr name="hkGradB" format="color" />
+    <attr name="hkProfileA" format="color" />
+    <attr name="hkGlow" format="color" />
+    <attr name="hkToneBg" format="color" />
+    <attr name="hkScrimMid" format="color" />
+    <attr name="hkScrimClear" format="color" />
+</resources>

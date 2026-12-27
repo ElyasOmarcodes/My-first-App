@@ -7,6 +7,9 @@ preference = "1.2.1"
 xz = "1.10"
 material = "1.12.0"
 appUpdate = "2.1.0"
+colorPicker = "2.3.0"
+robolectric = "4.15.1"
+junit = "4.13.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -15,6 +18,10 @@ androidx-preference = { group = "androidx.preference", name = "preference-ktx", 
 xz = { group = "org.tukaani", name = "xz", version.ref = "xz" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 play-app-update = { group = "com.google.android.play", name = "app-update", version.ref = "appUpdate" }
+
+color-picker = { group = "com.github.skydoves", name = "colorpickerview", version.ref = "colorPicker" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

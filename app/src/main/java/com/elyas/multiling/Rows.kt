@@ -76,7 +76,7 @@ object Rows {
                     else com.google.android.material.R.attr.colorOutlineVariant)
                 card.setCardBackgroundColor(
                     if (on) Ui.attr(c, com.google.android.material.R.attr.colorSecondaryContainer)
-                    else Ui.color(c, R.color.card))
+                    else Ui.attr(c, R.attr.hkCard))
                 card.findViewById<View>(R.id.opt_check).visibility =
                     if (on) View.VISIBLE else View.INVISIBLE
                 card.findViewById<TextView>(R.id.opt_title).setTextColor(

@@ -7,18 +7,13 @@ import android.os.Looper
 import android.view.View
 import android.view.animation.OvershootInterpolator
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 
 /**
  * Brief opening screen on the app's own surface, in light or dark: the icon
  * settles in, name and tagline follow, an M3 progress bar runs underneath.
  * Short on purpose — a doorway, not a destination.
  */
-class SplashActivity : AppCompatActivity() {
-
-    override fun attachBaseContext(newBase: android.content.Context) {
-        super.attachBaseContext(AppLocale.wrap(newBase))
-    }
+class SplashActivity : HkActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

@@ -50,11 +50,17 @@ object Ui {
         PINK(R.color.tone_pink_bg, R.color.tone_pink_fg)
     }
 
+    /** Violet is the brand tone: it follows the app's primary colour. */
+    fun bg(c: Context, t: Tone): Int = if (t == Tone.VIOLET) attr(c, R.attr.hkToneBg) else color(c, t.bg)
+
+    fun fg(c: Context, t: Tone): Int =
+        if (t == Tone.VIOLET) attr(c, androidx.appcompat.R.attr.colorPrimary) else color(c, t.fg)
+
     /** Paint a tonal icon container (a bg_tone frame holding an ImageView). */
     fun tone(container: View, icon: ImageView?, t: Tone) {
         val c = container.context
-        ViewCompat.setBackgroundTintList(container, ColorStateList.valueOf(color(c, t.bg)))
-        icon?.imageTintList = ColorStateList.valueOf(color(c, t.fg))
+        ViewCompat.setBackgroundTintList(container, ColorStateList.valueOf(bg(c, t)))
+        icon?.imageTintList = ColorStateList.valueOf(fg(c, t))
     }
 
     /**

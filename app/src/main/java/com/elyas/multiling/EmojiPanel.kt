@@ -1,17 +1,15 @@
 package com.elyas.multiling
 
 import android.content.Context
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.BaseAdapter
-import android.widget.GridView
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.preference.PreferenceManager
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import org.tukaani.xz.XZInputStream
 
 /**
@@ -167,187 +165,181 @@ class EmojiCell(context: Context) : TextView(context) {
 }
 
 /**
- * Full emoji panel (Samsung/Gboard style). Single top bar holding the
- * back-to-letters, search and delete buttons plus a pill-shaped category
- * strip (recents + one emoji per family). The pill takes the normal key
- * colour; the active family is marked with a circle in the special-key
- * colour. The rest of the panel is the scrollable emoji grid.
+ * The emoji and kaomoji page: every family in one continuous, scrolling
+ * list under its own heading, with a rail of tabs that follows the scroll
+ * and jumps to a family when tapped. Recents come first.
  */
-class EmojiPanel(
+@android.annotation.SuppressLint("ViewConstructor")
+class GlyphPage(
     context: Context,
-    private val theme: KeyboardView.Theme,
-    private val bgColor: Int,
-    private val keyColor: Int,
-    private val specialColor: Int,
-    private val onEmoji: (String) -> Unit,
-    private val onBack: () -> Unit,
-    private val onSearch: (() -> Unit)?,
-    private val onDelete: () -> Unit,
-    /** the same panel also serves kaomoji: wider cells, no search */
-    private val categories: List<Pair<String, List<String>>> = EmojiData.categories(context),
-    private val recentsKey: String = "emoji_recents",
+    private val lk: KbLook,
+    private val categories: List<Pair<String, List<String>>>,
+    private val titles: List<String>,
+    private val recentsKey: String,
     /** kaomoji may contain commas, so their recents use a control char */
-    private val recentsSep: Char = ',',
-    private val columns: Int = 8,
-    private val itemTextSize: Float = 26f,
-    private val tabWidthDp: Int = 42,
-    private val tabTextSize: Float = 19f,
-    /** kaomoji have no skin tones — don't decode the emoji catalogue for them */
-    private val skinTones: Boolean = true
+    private val recentsSep: Char,
+    private val columns: Int,
+    private val itemTextSize: Float,
+    /** kaomoji sit on cards and have no skin tones */
+    private val cards: Boolean,
+    private val dock: View,
+    private val searchHint: String?,
+    private val onGlyph: (String) -> Unit,
+    private val onSearch: () -> Unit
 ) : LinearLayout(context) {
 
-    private val density = resources.displayMetrics.density
-    private val grid = GridView(context)
-    private val tabViews = ArrayList<TextView>()
-    private var currentCat = -1 // -1 = recents
-    private var items: List<String> = emptyList()
+    private class Head(val title: String)
+
+    private fun dp(v: Float) = KbChrome.dp(context, v)
+    private val rows = ArrayList<Any>()
+    /** where each tab's heading sits in [rows] */
+    private val starts = ArrayList<Int>()
+    private val list = RecyclerView(context)
+    private val lm = GridLayoutManager(context, columns)
     private var tonePopup: PopupWindow? = null
+    private lateinit var rail: TabRail
 
-    // declared before init(): the init block hands it to the GridView
-    private val adapter = object : BaseAdapter() {
-        override fun getCount() = items.size
-        override fun getItem(position: Int): Any = items[position]
-        override fun getItemId(position: Int) = position.toLong()
+    private inner class Holder(v: View) : RecyclerView.ViewHolder(v)
 
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val tv = (convertView as? EmojiCell) ?: EmojiCell(context).apply {
+    private val adapter = object : RecyclerView.Adapter<Holder>() {
+        override fun getItemCount() = rows.size
+        override fun getItemViewType(position: Int) = if (rows[position] is Head) 0 else 1
+
+        override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
+            if (type == 0) return Holder(TextView(context).apply {
+                textSize = 12.5f
+                setTypeface(Fonts.get(context), android.graphics.Typeface.BOLD)
+                setTextColor(lk.hint)
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                textDirection = View.TEXT_DIRECTION_LOCALE
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+                setPadding(dp(8f), dp(6f), dp(8f), dp(2f))
+                layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, dp(30f))
+            })
+            return Holder(EmojiCell(context).apply {
                 maxLines = 1
                 gravity = Gravity.CENTER
                 textSize = itemTextSize
-                height = (46 * density).toInt()
-                markColor = theme.hint
-            }
-            val e = items[position]
+                markColor = lk.hint
+                val r = KbChrome.radius(context, lk)
+                if (cards) {
+                    setTextColor(lk.onCard)
+                    background = KbChrome.ripple(KbChrome.flat(lk.card, r), lk.accent, r)
+                    layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, dp(44f))
+                        .apply { setMargins(dp(3f), dp(3f), dp(3f), dp(3f)) }
+                } else {
+                    setTextColor(lk.text)
+                    background = KbChrome.ripple(null, lk.accent, r)
+                    layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, dp(46f))
+                }
+                stateListAnimator = android.animation.AnimatorInflater.loadStateListAnimator(context, R.animator.press_scale)
+            })
+        }
+
+        override fun onBindViewHolder(h: Holder, position: Int) {
+            val it = rows[position]
+            val tv = h.itemView as TextView
+            if (it is Head) { tv.text = it.title; return }
+            val e = it as String
             tv.text = e
-            tv.setTextColor(theme.text)
             tv.setOnClickListener { pick(e) }
-            val tones =
-                if (skinTones) EmojiData.variantsOf(context, e) else emptyList()
+            val tones = if (cards) emptyList() else EmojiData.variantsOf(context, e)
             // the corner mark tells the user this emoji has skin-tone forms
-            tv.hasMore = tones.isNotEmpty()
-            tv.isLongClickable = tones.isNotEmpty()
-            tv.setOnLongClickListener(
-                if (tones.isEmpty()) null
-                else View.OnLongClickListener { showTones(tv, tones); true }
-            )
-            return tv
+            (tv as EmojiCell).hasMore = tones.isNotEmpty()
+            if (tones.isEmpty()) { tv.setOnLongClickListener(null); tv.isLongClickable = false }
+            else tv.setOnLongClickListener { showTones(tv, tones); true }
         }
     }
 
     init {
         orientation = VERTICAL
         layoutDirection = View.LAYOUT_DIRECTION_LTR
-        setBackgroundColor(bgColor)
+        setBackgroundColor(lk.bg)
 
-        // -------- top bar: back | search | category pill | delete
-        val top = LinearLayout(context)
-        top.orientation = HORIZONTAL
-
-        fun addBtn(label: String, iconRes: Int, click: () -> Unit) {
-            val bg = GradientDrawable()
-            bg.setColor(specialColor)
-            bg.cornerRadius = 10 * density
-            // icon-only buttons use an ImageView so the icon is CENTERED —
-            // a compound drawable on a TextView sticks to the start edge
-            val v: View = if (label.isEmpty() && iconRes != 0) {
-                val iv = android.widget.ImageView(context)
-                val d = try {
-                    androidx.appcompat.content.res.AppCompatResources
-                        .getDrawable(context, iconRes)?.mutate()
-                } catch (_: Exception) { null }
-                if (d != null) {
-                    androidx.core.graphics.drawable.DrawableCompat.setTint(d, theme.text)
-                }
-                iv.setImageDrawable(d)
-                iv.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                val pad = (13 * density).toInt()
-                iv.setPadding(pad, pad, pad, pad)
-                iv
-            } else {
-                val tv = TextView(context)
-                tv.text = label
-                tv.gravity = Gravity.CENTER
-                tv.textSize = 15f
-                tv.typeface = Fonts.get(tv.context)
-                tv.setTextColor(theme.text)
-                tv
-            }
-            v.background = bg
-            v.setOnClickListener { click() }
-            val lp = LayoutParams((48 * density).toInt(), LayoutParams.MATCH_PARENT)
-            lp.setMargins(
-                (3 * density).toInt(), (4 * density).toInt(),
-                (3 * density).toInt(), (4 * density).toInt()
-            )
-            top.addView(v, lp)
+        val recent = loadRecents()
+        val tabs = ArrayList<View>()
+        fun tab(v: View) { tabs.add(v) }
+        fun family(title: String, items: List<String>) {
+            starts.add(rows.size)
+            rows.add(Head(title))
+            rows.addAll(items)
+        }
+        if (recent.isNotEmpty()) {
+            family(context.getString(R.string.page_recent), recent)
+            tab(android.widget.ImageView(context).apply {
+                setImageDrawable(KbChrome.icon(context, R.drawable.ic_key_recent, lk.text))
+                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+                setPadding(0, dp(9f), 0, dp(9f))
+            })
+        }
+        for ((i, c) in categories.withIndex()) {
+            family(titles.getOrNull(i) ?: c.first, c.second)
+            tab(TextView(context).apply {
+                text = c.first
+                maxLines = 1
+                gravity = Gravity.CENTER
+                textSize = if (cards) 13f else 18f
+                typeface = Fonts.get(context)
+                setTextColor(lk.text)
+                if (cards) setPadding(dp(8f), 0, dp(8f), 0)
+            })
         }
 
-        addBtn("اب‌ت", 0) { onBack() }
-        onSearch?.let { s -> addBtn("", R.drawable.ic_key_search) { s() } }
-
-        // category pill (rounded rect, normal-key colour, no stroke)
-        val tabs = LinearLayout(context)
-        tabs.orientation = HORIZONTAL
-        val tabScroll = HorizontalScrollView(context)
-        tabScroll.isHorizontalScrollBarEnabled = false
-        tabScroll.addView(tabs)
-        val pill = GradientDrawable()
-        pill.setColor(keyColor)
-        pill.cornerRadius = 20 * density
-        tabScroll.background = pill
-        tabScroll.clipToOutline = true
-        val pillLp = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
-        pillLp.setMargins(
-            (3 * density).toInt(), (4 * density).toInt(),
-            (3 * density).toInt(), (4 * density).toInt()
-        )
-        top.addView(tabScroll, pillLp)
-
-        addBtn("", R.drawable.ic_key_backspace) { onDelete() }
-        addView(top, LayoutParams(LayoutParams.MATCH_PARENT, (48 * density).toInt()))
-
-        fun addTab(label: String, iconRes: Int, cat: Int) {
-            val tv = TextView(context)
-            tv.text = label
-            tv.maxLines = 1
-            tv.gravity = Gravity.CENTER
-            tv.textSize = tabTextSize
-            tv.typeface = Fonts.get(tv.context)
-            if (iconRes != 0) {
-                val d = try {
-                    androidx.appcompat.content.res.AppCompatResources
-                        .getDrawable(context, iconRes)?.mutate()
-                } catch (_: Exception) { null }
-                if (d != null) {
-                    androidx.core.graphics.drawable.DrawableCompat.setTint(d, theme.hint)
-                    val sz = (20 * density).toInt()
-                    d.setBounds(0, 0, sz, sz)
-                    tv.setCompoundDrawables(null, d, null, null)
-                    tv.setPadding(0, (10 * density).toInt(), 0, 0)
-                }
+        if (searchHint != null) {
+            // a full-width field reads as "search here" at a glance
+            val f = TextView(context).apply {
+                text = searchHint
+                textSize = 14f
+                typeface = Fonts.get(context)
+                setTextColor(lk.onCardDim)
+                gravity = Gravity.CENTER_VERTICAL
+                setCompoundDrawables(KbChrome.icon(context, R.drawable.ic_key_search, lk.onCardDim, dp(18f)), null, null, null)
+                compoundDrawablePadding = dp(8f)
+                setPadding(dp(14f), 0, dp(14f), 0)
+                val r = dp(19f).toFloat()
+                background = KbChrome.ripple(KbChrome.flat(lk.card, r), lk.accent, r)
+                setOnClickListener { onSearch() }
             }
-            tv.setOnClickListener { showCategory(cat) }
-            tabs.addView(tv, LayoutParams((tabWidthDp * density).toInt(), LayoutParams.MATCH_PARENT))
-            tabViews.add(tv)
+            addView(f, LayoutParams(LayoutParams.MATCH_PARENT, dp(38f)).apply { setMargins(dp(8f), dp(6f), dp(8f), dp(2f)) })
         }
-        addTab("", R.drawable.ic_key_recent, -1)
-        for ((i, c) in categories.withIndex()) addTab(c.first, 0, i)
 
-        // emoji grid fills everything below the top bar. A GridView (rather
-        // than a GridLayout in a ScrollView) recycles its cells, so a family
-        // of 385 emoji costs the same to show as one of 20.
-        grid.numColumns = columns
-        grid.layoutDirection = View.LAYOUT_DIRECTION_LTR
-        grid.isVerticalScrollBarEnabled = false
-        grid.selector = android.graphics.drawable.ColorDrawable(0)
-        grid.adapter = adapter
-        addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        rail = TabRail(context, lk, tabs, if (cards) 58f else 36f) { i ->
+            rail.select(i)
+            jumping = true
+            lm.scrollToPositionWithOffset(starts[i], 0)
+            list.post { jumping = false }
+        }
+        addView(rail, LayoutParams(LayoutParams.MATCH_PARENT, dp(42f)).apply { setMargins(dp(4f), dp(2f), dp(4f), 0) })
 
-        showCategory(if (loadRecents().isEmpty()) 0 else -1)
+        lm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int) = if (rows[position] is Head) columns else 1
+        }
+        list.layoutManager = lm
+        list.adapter = adapter
+        list.setHasFixedSize(true)
+        list.itemAnimator = null
+        list.clipToPadding = false
+        list.overScrollMode = View.OVER_SCROLL_NEVER
+        list.setPadding(dp(6f), 0, dp(6f), dp(6f))
+        list.recycledViewPool.setMaxRecycledViews(1, columns * 8)
+        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (jumping) return
+                val at = lm.findFirstVisibleItemPosition()
+                val i = starts.indexOfLast { it <= at }
+                if (i >= 0) rail.select(i)
+            }
+        })
+        addView(list, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(dock, LayoutParams(LayoutParams.MATCH_PARENT, dp(50f)))
+        rail.select(0, animate = false)
     }
 
+    private var jumping = false
+
     private fun pick(e: String) {
-        onEmoji(e)
+        onGlyph(e)
         addRecent(e)
     }
 
@@ -360,19 +352,16 @@ class EmojiPanel(
         val row = LinearLayout(context)
         row.orientation = HORIZONTAL
         row.layoutDirection = View.LAYOUT_DIRECTION_LTR
-        val bg = GradientDrawable()
-        bg.setColor(keyColor)
-        bg.cornerRadius = 12 * density
-        bg.setStroke((1 * density).toInt(), specialColor)
-        row.background = bg
-        val cell = (44 * density).toInt()
+        row.background = KbChrome.flat(lk.popup, dp(16f).toFloat())
+        row.elevation = dp(8f).toFloat()
+        val cell = dp(46f)
         for (t in tones) {
             val tv = TextView(context)
             tv.text = t
             tv.maxLines = 1
             tv.gravity = Gravity.CENTER
             tv.textSize = itemTextSize
-            tv.typeface = Fonts.get(tv.context)
+            tv.background = KbChrome.ripple(null, lk.accent, dp(14f).toFloat())
             tv.setOnClickListener {
                 tonePopup?.dismiss()
                 tonePopup = null
@@ -399,47 +388,17 @@ class EmojiPanel(
         }
     }
 
-    /** Circle marking the active family, in the special-key colour. */
-    private fun activeCircle(): android.graphics.drawable.Drawable {
-        val oval = GradientDrawable()
-        oval.shape = GradientDrawable.OVAL
-        oval.setColor(specialColor)
-        val h = (3 * density).toInt()
-        val v = (3 * density).toInt()
-        return android.graphics.drawable.InsetDrawable(oval, h, v, h, v)
-    }
-
-    private fun showCategory(cat: Int) {
-        currentCat = cat
-        for ((i, tv) in tabViews.withIndex()) {
-            val selected = (i == cat + 1)
-            // setBackground() overwrites the view's padding with the drawable's
-            // own padding (InsetDrawable reports its insets), which shifted the
-            // recents icon and never restored it — preserve padding explicitly
-            val pl = tv.paddingLeft; val pt = tv.paddingTop
-            val pr = tv.paddingRight; val pb = tv.paddingBottom
-            tv.background = if (selected) activeCircle() else null
-            tv.setPadding(pl, pt, pr, pb)
-        }
-        tonePopup?.dismiss()
-        tonePopup = null
-        items = if (cat == -1) loadRecents() else categories[cat].second
-        adapter.notifyDataSetChanged()
-        grid.setSelection(0)
-    }
-
     // -------------------------------------------------------------- recents
     private fun prefs() = PreferenceManager.getDefaultSharedPreferences(context)
 
     private fun loadRecents(): List<String> =
-        (prefs().getString(recentsKey, "") ?: "")
-            .split(recentsSep).filter { it.isNotEmpty() }
+        (prefs().getString(recentsKey, "") ?: "").split(recentsSep).filter { it.isNotEmpty() }
 
     private fun addRecent(e: String) {
-        val list = ArrayList(loadRecents())
-        list.remove(e)
-        list.add(0, e)
-        while (list.size > 40) list.removeAt(list.size - 1)
-        prefs().edit().putString(recentsKey, list.joinToString(recentsSep.toString())).apply()
+        val l = ArrayList(loadRecents())
+        l.remove(e)
+        l.add(0, e)
+        while (l.size > 40) l.removeAt(l.size - 1)
+        prefs().edit().putString(recentsKey, l.joinToString(recentsSep.toString())).apply()
     }
 }

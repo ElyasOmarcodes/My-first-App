@@ -1,111 +1,83 @@
 package com.elyas.multiling
 
 import android.content.Context
-import org.tukaani.xz.XZInputStream
 import java.io.File
-import kotlin.math.ln
 
 /**
- * On-device word store powering suggestions.
+ * What the keyboard knows about one language: its dictionary and language
+ * model ([Lexicon]), and what this user has taught it. Fully offline.
  *
- * Three sources, fully offline:
- *  - a bundled frequency dictionary per language (assets/dict/<lang>.txt.xz,
- *    LZMA2-compressed; lines are "word<TAB>frequency" sorted by frequency,
- *    highest first) built from the Leipzig news corpora merged with word
- *    counts from each language's Wikipedia
- *  - words learned from the user's typing ("dict_<lang>.txt")
- *  - imported word lists (merged into the learned file), one word per line
- *    or "word<TAB>count".
+ * ## Reading what was typed
  *
- * Modelled on Samsung Keyboard's SwiftKey/Fluency setup:
- *  - a temporary model ([sessionLearn]): a word committed in a field is
- *    offered again in that field at once, and forgotten with the field;
- *  - the lasting model ([observe]) only learns words that survive in the
- *    text, and a new word is shown from its second occasion;
- *  - word sequences up to four words long ([learnSequence]) for next-word
- *    prediction, backing off from the longest known context, with the
- *    start of a message as a context of its own;
- *  - auto-replacement only ever targets a dictionary word ([Cand.static]),
- *    weighed with [replaceReading]; a correction the user undid goes on the
- *    revoked list ([revoke]) and is never made again.
+ * [analyse] asks the [Decoder] which words the touches could stand for and
+ * weighs each the way a speech recogniser does: how likely the word is here,
+ * after the words before it, times how likely these slips are. The string
+ * exactly as typed competes too, so a correction is only made when it is
+ * clearly the better explanation. Auto-replacement never targets a word only
+ * the user taught ([Cand.static]), and a correction the user undid goes on
+ * the revoked list ([revoke]) and is never made again.
+ *
+ * ## Guessing the next word
+ *
+ * [predict] blends the user's own sequences — after three, two and one words
+ * — with the language's. What the user wrote counts at once: a pair seen a
+ * single time already outweighs the language's guess, and habits fade as new
+ * ones form. Words that follow everything ("د", "the") are held back in
+ * favour of words that belong here.
  *
  * ## How new words are learned
  *
- * Modelled on the user-history dictionary of Android's own keyboard (AOSP
- * LatinIME, the base Gboard grew from), not on a repeat counter. A counter at
- * any threshold eventually swallows a habitual typo; what separates a word
- * the user means from a slip is what happens AROUND it:
- *
  *  1. **It has to survive.** The keyboard does not learn a word when it is
  *     typed, only once the user has moved on and it is still in the text
- *     ([MultilingIME] holds the last few words back and checks). Deleting it,
- *     backspacing into it, or replacing it with a suggestion withdraws it —
- *     the same "unlearn on backspace / on revert" rule LatinIME applies.
- *  2. **Levels, not counts.** Each separate occasion raises a word one
- *     level; repeats within [OCCASION_SECONDS] are one occasion, so typing a
- *     word five times in one message is still one piece of evidence. A word
- *     is offered from [VISIBLE] and trusted (no longer corrected, used to
- *     correct others) from [TRUSTED] — LatinIME's MIN_VISIBLE_LEVEL is 2.
- *  3. **Deliberate acts count more.** Tapping the typed word on the strip,
- *     or undoing an autocorrection, is the user saying "this is my word":
- *     it becomes visible at once. Long-press "add" makes it permanent.
- *  4. **Suspects need twice the evidence.** A word one slip away from a
- *     common word, or one the decoder had a confident correction for, takes
- *     two occasions per level instead of one — it can still be learned (a
- *     real word is allowed to look like another), it just has to prove it.
- *  5. **Forgetting.** Unused words lose a level every [DECAY_SECONDS]
- *     (LatinIME: 15 days); one-off entries that never got anywhere vanish
- *     after [DISCARD_SECONDS]. So an old typo fades instead of living
- *     forever, while words in real use stay.
- *  6. **Removal sticks.** Deleting a word from the strip blocks it, so it is
- *     never quietly relearned; only an explicit "add" brings it back.
+ *     ([MultilingIME] holds the last few words back and checks).
+ *  2. **It must not look like a slip.** If a dictionary word explains the
+ *     string better than "a word we do not know", or it is two words with
+ *     the space missed, typing it — however often — teaches nothing. The
+ *     dictionaries are large enough that a real word rarely fails this; when
+ *     one does, picking it on the strip, undoing its correction or adding it
+ *     settles the matter.
+ *  3. **Levels, not counts.** Each separate occasion raises a word one level;
+ *     repeats within [OCCASION_SECONDS] are one occasion. It is offered from
+ *     [VISIBLE] and trusted (no longer corrected) from [TRUSTED].
+ *  4. **Forgetting.** Unused words lose a level every [DECAY_SECONDS]; one-off
+ *     entries vanish after [DISCARD_SECONDS].
+ *  5. **Removal sticks.** Deleting a word from the strip blocks it.
  */
 class WordStore(private val context: Context, private val langCode: String) {
 
     companion object {
-        // ---- edit costs, in units where 1.0 is "one whole wrong character"
-        /** Substituting a character the spatial model does not link at all. */
-        private const val MISMATCH = 1.0f
-        /** A substitution known only from the static layout neighbour map. */
-        private const val FALLBACK_SUB = 0.55f
-        /** The user typed a character the word does not have. */
-        private const val INS_COST = 0.9f
-        /** The user missed a character the word has. */
-        private const val DEL_COST = 0.9f
-        /** Two adjacent characters swapped — common and cheap. */
-        private const val TRANSPOSE_COST = 0.7f
-        // ---- auto-replace only: how unlikely each slip is, calibrated as a
-        // touch model sees them (70 log-frequency points per unit ≈ a factor
-        // of 5.7). A key beside the intended one comes from the taps
-        // (0.28-1.0); a missed or extra letter is an everyday slip of fast
-        // typing; a key from across the keyboard almost never is.
-        /** A letter far from the one typed (~1 in 150 as likely as no slip). */
-        private const val FAR_SUB = 3.5f
-        /** A letter typed that the word does not have. */
-        private const val AC_INS = 1.2f
-        /** A letter of the word the user did not type. */
-        private const val AC_DEL = 1.2f
-        /** A doubled letter typed once, or a single one typed twice. */
-        private const val AC_DOUBLE = 0.6f
-        /** Two letters swapped. */
-        private const val AC_SWAP = 1.2f
-        /** A missed or extra first letter. */
-        private const val AC_EDGE = 2.5f
-        /** An extra letter at the very end. */
-        private const val AC_INS_END = 2.0f
-        /** Auto-replace only: a letter missing after the last typed one. */
-        private const val END_DEL = 2.0f
-        /** Auto-replace only: added when a reading needs more slips than allowed. */
-        private const val BEYOND_LIMITS = 3.0f
-        // slip counters packed into one Long, eight bits each
-        private const val OP_INS = 1L
-        private const val OP_DEL = 1L shl 8
-        private const val OP_SWAP = 1L shl 16
-        private const val OP_SUB = 1L shl 24
-        private const val OP_END = 1L shl 32
-
-        /** Unreachable cell — larger than any budget, safe to add to. */
-        private const val INF = 1e6f
+        // ---- the correction decision, in -ln units
+        /** How likely the typed string is to be a word nobody told us about,
+         *  as the count such a word would have had in the corpus. */
+        private const val UNKNOWN = 1.1f
+        /** ... more so where spelling is less settled and real words are
+         *  missing from any dictionary more often. */
+        private val UNSETTLED = mapOf("ps" to 1.3f, "ar" to 0.9f, "ur" to 0.4f)
+        /** A dictionary word is what it says, unless it is hardly ever used
+         *  and something overwhelmingly likelier is one slip away. */
+        private const val RARE_BIAS = 3.6f
+        private const val GHOST_BIAS = 1.8f
+        /** Frequency byte up to which a known word counts as hardly used. */
+        private const val RARE = 42
+        /** How much better a correction must be than what was typed ... */
+        private const val SURE = 2.2f
+        /** ... and than the next best word. */
+        private const val CLEAR = 0.6f
+        /** Words the decoder hands over for weighing in context. */
+        private const val POOL = 24
+        /** Frequency byte of a word common enough to be half of a split. */
+        private const val COMMON = 104
+        private const val ONE_LETTER = 200
+        /** Uses after which the user's sequences weigh as much as the
+         *  language's, for one, two and three words of context. */
+        private val SHY = floatArrayOf(1.2f, 0.8f, 0.6f)
+        /** Weight of "belongs here" against plain likelihood. */
+        private const val LIFT = 0.3f
+        private const val MAX_LIFT = 5f
+        /** A space missed between two words, or a letter hit in its place. */
+        private const val NO_SPACE = 4.6f
+        private const val WRONG_SPACE = 5.6f
+        private const val GENITIVE = 2.0f
 
         // ---- learning levels (see the class comment)
         /** From this level a learned word is offered on the strip. */
@@ -125,24 +97,30 @@ class WordStore(private val context: Context, private val langCode: String) {
         private const val DECAY_SECONDS = 15 * 24 * 60 * 60
         /** A level-0/1 entry that saw no use for this long is dropped. */
         private const val DISCARD_SECONDS = 14 * 24 * 60 * 60
+        /** Uses counted before all counts are halved. */
+        private const val MAX_USES = 20000f
         /** Bound on the learned store. */
         private const val MAX_ENTRIES = 20000
+        private const val MAX_PAIRS = 60000
+        private fun round(c: Float): String = ((c * 100).toInt() / 100f).toString()
 
         private const val FLAG_SUSPECT = 1
         /** The user said this word is meant (picked it as typed, undid its
          *  correction, added or imported it): never purged as a typo. */
         private const val FLAG_CONFIRMED = 2
 
-        /** A dictionary word one neighbouring key away needs only to be this
-         *  common for an unknown word to count as its typo... */
-        private const val TYPO_KEY_FREQ = 4
-        /** ...one added or missed letter away, this common. */
-        private const val TYPO_EDIT_FREQ = 30
+        /** v3: learned under the decoder's typo test. Older files are
+         *  checked against it once. */
+        private const val HEADER = "#hk-words v3"
+        private const val HEADER_V2 = "#hk-words v2"
 
-        private const val HEADER = "#hk-words v2"
+        /** Bump when the dictionary assets change. */
+        private const val LEXICON_VERSION = 1
 
         /** Context key for the first word of a message. */
         private const val START = "<s>"
+        /** Pseudo-context under which a word's overall use is counted. */
+        private const val USES = "<u>"
 
         fun now(): Int = (System.currentTimeMillis() / 1000L).toInt()
 
@@ -155,7 +133,7 @@ class WordStore(private val context: Context, private val langCode: String) {
             var v2 = false
             try {
                 f.forEachLine { line ->
-                    if (line.startsWith("#")) { if (line == HEADER) v2 = true; return@forEachLine }
+                    if (line.startsWith("#")) { if (line == HEADER || line == HEADER_V2) v2 = true; return@forEachLine }
                     val p = line.split('\t')
                     if (p.isEmpty() || p[0].isBlank()) return@forEachLine
                     val lvl = if (v2) p.getOrNull(1)?.toIntOrNull() ?: 0
@@ -197,59 +175,60 @@ class WordStore(private val context: Context, private val langCode: String) {
         val blocked get() = level == BLOCKED
     }
 
-    /** A scored suggestion candidate. */
-    data class Cand(
-        val word: String, val score: Int, val exact: Boolean, val sameLen: Boolean,
-        /** Edit cost of the match; about 1.0 is one clear slip. */
-        val cost: Float = 0f,
+    /** A word the typed string may stand for. */
+    class Cand(
+        val word: String,
+        /** Its likelihood here, slips and all (-∞ … 0). */
+        val score: Float,
+        /** Price of the slips if the word was typed to its end; [Decoder.INF]
+         *  when it can only be the beginning of it. */
+        val err: Float,
         /** In the bundled dictionary. Only these may replace a typed word on
          *  their own: a word only the user taught never auto-corrects. */
-        val static: Boolean = true,
-        /** Characters the candidate adds past what was typed (a completion). */
-        val extra: Int = 0,
-        /** Frequency on the log scale (≈40 points per factor e). */
-        val freq: Int = 0
+        val static: Boolean,
+        /** Two words: the space between them was missed. */
+        val split: Boolean = false
+    )
+
+    /** What one typed string turned out to be. */
+    class Reading(
+        /** It is a word as it stands. */
+        val known: Boolean,
+        /** What it may stand for, likeliest first. */
+        val cands: List<Cand>,
+        /** What should replace it when the word ends, if anything. */
+        val target: Cand?,
+        /** It looks like a slip: not something to learn. */
+        val slip: Boolean
     )
 
     private val learned = HashMap<String, Entry>()
-    private var seeds: List<String> = emptyList()   // frequency order, high → low
-    private var seedFreq: IntArray = IntArray(0)    // parallel corpus frequencies
-    private var seedSet: Lexicon = Lexicon(emptyArray(), IntArray(0), IntArray(0))
+    private var lex: Lexicon? = null
+    private var slips: Slips? = null
+    private var decoder: Decoder? = null
 
-    /**
-     * The dictionary in code-unit order with each word's frequency. Doubles
-     * as the membership test (binary search: with a quarter of a million
-     * words per language, a HashSet's per-entry nodes cost tens of megabytes
-     * across the enabled languages) and as the flat trie [suggestSmart]
-     * walks.
-     */
-    private class Lexicon(val words: Array<String>, val freq: IntArray, val rank: IntArray) {
-        val size get() = words.size
-        fun contains(w: String): Boolean = java.util.Arrays.binarySearch(words, w) >= 0
-
-        /** The word's corpus frequency, 0 when it is not in the dictionary. */
-        fun freqOf(w: String): Int {
-            val p = java.util.Arrays.binarySearch(words, w)
-            return if (p >= 0) freq[p] else 0
+    /** What followed one context, newest habits weighing most. */
+    private class Follow {
+        val next = HashMap<String, Float>()
+        var total = 0f
+        fun add(w: String) {
+            // fading every other count a little each time lets a new habit
+            // overtake an old one within a few uses
+            if (next.size <= 400) { for (e in next.entries) e.setValue(e.value * FADE); total *= FADE }
+            next[w] = (next[w] ?: 0f) + 1f
+            total += 1f
         }
-
-        /** First index in [from, to) whose word is >= [key]. */
-        fun lowerBound(key: String, from: Int, to: Int): Int {
-            var a = from
-            var b = to
-            while (a < b) {
-                val mid = (a + b) ushr 1
-                if (words[mid] < key) a = mid + 1 else b = mid
-            }
-            return a
-        }
+        companion object { private const val FADE = 0.96f }
     }
+
     /**
-     * The user's own word sequences: context ("w" / "w2 w1" / "w3 w2 w1",
-     * or [START] for the beginning of a message) → next word → count. Up
-     * to four words in a row, like Samsung's dynamic model (order 4).
+     * The user's own word sequences: context ("w" / "w2 w1" / "w3 w2 w1", or
+     * [START] for the beginning of a message) → what came next.
      */
-    private val bigrams = HashMap<String, HashMap<String, Int>>()
+    private val follows = HashMap<String, Follow>()
+    /** How often the user uses each word, whatever came before. */
+    private val uses = HashMap<String, Float>()
+    private var usesTotal = 0f
 
     /**
      * The temporary model (Samsung's TDM): words committed in the current
@@ -289,53 +268,12 @@ class WordStore(private val context: Context, private val langCode: String) {
         if (loaded) return
         loaded = true
         try {
-            val stream = try {
-                XZInputStream(context.assets.open("dict/$langCode.txt.xz"))
-            } catch (_: Exception) {
-                context.assets.open("dict/$langCode.txt")
+            val l = Lexicon.load(File(context.noBackupFilesDir, "lex"), langCode, LEXICON_VERSION) {
+                context.assets.open("dict/$langCode.lex.xz")
             }
-            val ws = ArrayList<String>(250000)
-            var fs = IntArray(250000)
-            stream.bufferedReader().useLines { lines ->
-                for (line in lines) {
-                    val idx = line.indexOf('\t')
-                    if (idx > 0) {
-                        if (ws.size == fs.size) fs = fs.copyOf(fs.size * 2)
-                        fs[ws.size] = line.substring(idx + 1).toIntOrNull() ?: 1
-                        ws.add(line.substring(0, idx))
-                    } else {
-                        val w = line.trim()
-                        if (w.isNotEmpty()) {
-                            if (ws.size == fs.size) fs = fs.copyOf(fs.size * 2)
-                            fs[ws.size] = 1
-                            ws.add(w)
-                        }
-                    }
-                }
-            }
-            ws.trimToSize()
-            seeds = ws
-            seedFreq = fs.copyOf(ws.size)
-            // Lexicographic copy for the trie walk. Sorting the strings
-            // themselves and then finding each word's slot by binary search
-            // allocates nothing per word; sorting boxed indices with a
-            // comparator made a quarter of a million objects per language,
-            // and the garbage collector paid for it while the keyboard opened.
-            val sorted = ws.toTypedArray()
-            java.util.Arrays.sort(sorted)
-            val lf = IntArray(sorted.size)
-            val rank = IntArray(sorted.size)
-            val set = BooleanArray(sorted.size)
-            for (i in ws.indices) {
-                val p = java.util.Arrays.binarySearch(sorted, ws[i])
-                // a repeated word keeps its first (most frequent) line
-                if (p >= 0 && !set[p]) { lf[p] = fs[i]; rank[p] = i; set[p] = true }
-            }
-            seedSet = Lexicon(sorted, lf, rank)
+            val sl = Slips(Layouts.byCode(langCode))
+            lex = l; slips = sl; decoder = Decoder(l, sl)
         } catch (_: Exception) {
-            seeds = emptyList()
-            seedFreq = IntArray(0)
-            seedSet = Lexicon(emptyArray(), IntArray(0), IntArray(0))
         }
         // the learned file is read after the dictionary: migrating an old
         // file needs the typo test, which needs the dictionary
@@ -345,16 +283,21 @@ class WordStore(private val context: Context, private val langCode: String) {
         } catch (_: Exception) {
         }
         if (forgetOld()) dirty = true
-        if (purgeTypos()) dirty = true
         try {
             val f = bigramFile()
             if (f.exists()) {
+                var counted = false
                 f.forEachLine { line ->
-                    val parts = line.split('\t')
-                    if (parts.size == 3) {
-                        val c = parts[2].toIntOrNull() ?: 1
-                        bigrams.getOrPut(parts[0]) { HashMap() }[parts[1]] = c
-                    }
+                    val p = line.split('\t')
+                    if (p.size != 3) return@forEachLine
+                    val c = p[2].toFloatOrNull() ?: 1f
+                    if (p[0] == USES) { uses[p[1]] = c; usesTotal += c; counted = true; return@forEachLine }
+                    val m = follows.getOrPut(p[0]) { Follow() }
+                    m.next[p[1]] = c; m.total += c
+                }
+                // a file from before uses were counted on their own
+                if (!counted) for ((k, m) in follows) if (' ' !in k) for ((w, c) in m.next) {
+                    uses[w] = (uses[w] ?: 0f) + c; usesTotal += c
                 }
             }
         } catch (_: Exception) {
@@ -365,14 +308,20 @@ class WordStore(private val context: Context, private val langCode: String) {
         } catch (_: Exception) {
         }
         ready = true
+        if (oldRules && lex != null) Io.writer.execute { recheckLearned() }
     }
+
+    /** The learned words predate the current typo test. */
+    private var oldRules = false
 
     private fun readWordFile(f: File) {
         var v2 = false
+        oldRules = true
         val t = now()
         f.forEachLine { line ->
             if (line.startsWith("#")) {
-                if (line == HEADER) v2 = true
+                if (line == HEADER || line == HEADER_V2) v2 = true
+                if (line == HEADER) oldRules = false
                 return@forEachLine
             }
             val p = line.split('\t')
@@ -388,10 +337,7 @@ class WordStore(private val context: Context, private val langCode: String) {
                 // old "word<TAB>count" file: keep what was trusted, and give
                 // everything a fresh timestamp so nothing vanishes at once
                 val lvl = legacyLevel(p.getOrNull(1)?.trim()?.toIntOrNull() ?: 1)
-                val fl = if (lvl < EXPLICIT && looksLikeTypoRaw(w)) FLAG_SUSPECT else 0
-                // a suspect from the old count-only days starts over at the
-                // bottom: it has to earn its place under the new rules
-                learned[w] = Entry(if (fl != 0) minOf(lvl, 1) else lvl, 0, t, fl)
+                learned[w] = Entry(lvl, 0, t, 0)
                 dirty = true
             }
         }
@@ -450,60 +396,39 @@ class WordStore(private val context: Context, private val langCode: String) {
     }
 
     /**
-     * May typing alone teach this word? Not when it is one slip away from a
-     * common dictionary word ("هغخ" next to "هغه", "خپلع" next to "خپله"),
-     * and not a two-letter word: those are the shapes fast typing produces
-     * by the hundred, and a typo once learned is a word the keyboard stops
-     * correcting. AOSP's keyboard likewise only learns words it considers
-     * valid. Such a word is learned only when the user says so — picks it
-     * as typed on the strip, undoes its correction, or adds it.
+     * May typing alone teach this word? Not when it reads as a slip, and not
+     * a two-letter word: those are the shapes fast typing produces by the
+     * hundred, and a typo once learned is a word the keyboard stops
+     * correcting.
      */
-    private fun autoLearnable(w: String): Boolean =
-        learnable(w) && w.length >= 3 && !looksLikeTypoRaw(w)
+    private fun autoLearnable(w: String): Boolean = learnable(w) && w.length >= 3 && !isSlip(w)
 
     /**
-     * Remove typos learned before the rule above existed: words one slip
-     * from a common word (or of two letters) that the user never confirmed.
-     * Sequences that end in a removed word go with them.
+     * Remove what the rules above would not have let in: words that read as
+     * slips and that the user never confirmed. Runs once, when the typo test
+     * itself has changed, on the writer thread and one word at a time, so
+     * typing never waits for it.
      */
-    private fun purgeTypos(): Boolean {
+    private fun recheckLearned() {
+        val old = synchronized(this) {
+            learned.filterValues { !it.blocked && !it.confirmed && it.level < EXPLICIT }.keys.toList()
+        }
         val gone = HashSet<String>()
-        val it = learned.entries.iterator()
-        while (it.hasNext()) {
-            val (w, e) = it.next()
-            if (e.blocked || e.confirmed || e.level >= EXPLICIT) continue
-            if (w.length < 3 || looksLikeTypoRaw(w)) { gone.add(w); it.remove() }
+        for (w in old) synchronized(this) {
+            val e = learned[w]
+            if (e != null && !e.confirmed && e.level < EXPLICIT && (w.length < 3 || isSlip(w))) {
+                learned.remove(w); gone.add(w)
+            }
         }
-        if (gone.isEmpty()) return false
-        val keys = bigrams.keys.iterator()
-        while (keys.hasNext()) {
-            val m = bigrams[keys.next()] ?: continue
-            m.keys.removeAll(gone)
-            if (m.isEmpty()) keys.remove()
+        synchronized(this) {
+            if (gone.isNotEmpty()) for (m in follows.values) {
+                val it = m.next.entries.iterator()
+                while (it.hasNext()) { val e = it.next(); if (e.key in gone) { m.total -= e.value; it.remove() } }
+            }
+            oldRules = false
+            dirty = true
         }
-        return true
-    }
-
-    /**
-     * How strongly the user's own word sequences expect [word] after
-     * [context], on the log-frequency scale (0 when they never wrote it
-     * there). The decoder's language-model half: "هغه" after "زه" when that
-     * is how this user writes.
-     */
-    @Synchronized
-    fun sequenceBonus(context: List<String>, word: String): Int {
-        ensureLoaded()
-        val ctx = context.takeLast(3)
-        var best = 0
-        val keys = if (ctx.isEmpty()) listOf(START) else (ctx.size downTo 1).map { ctx.takeLast(it).joinToString(" ") }
-        for ((i, k) in keys.withIndex()) {
-            val c = bigrams[k]?.get(word) ?: continue
-            if (c < 2) continue
-            // longer contexts are stronger evidence
-            val b = ((ln(1.0 + c) * 30.0).toInt() + (keys.size - 1 - i) * 10).coerceAtMost(110)
-            if (b > best) best = b
-        }
-        return best
+        save()
     }
 
     /**
@@ -527,11 +452,11 @@ class WordStore(private val context: Context, private val langCode: String) {
         if (e != null && e.blocked) return            // the user removed it
         if (e != null && e.level >= EXPLICIT) { e.ts = t; dirty = true; return }
         // a dictionary word needs no learning; the strip already knows it
-        if (e == null && seedSet.contains(word)) return
+        if (e == null && inLexicon(word)) return
 
         val typing = signal == Signal.TYPED || signal == Signal.USED
         // a typo-shaped word is never learned (or raised) by typing alone
-        if (typing && (e == null || !e.confirmed) && !autoLearnable(word)) return
+        if (typing && (e == null || !e.confirmed) && (suspect || !autoLearnable(word))) return
         val entry = e ?: Entry(0, 0, t - OCCASION_SECONDS - 1,
             if (suspect) FLAG_SUSPECT else 0).also { learned[word] = it }
         when (signal) {
@@ -607,82 +532,19 @@ class WordStore(private val context: Context, private val langCode: String) {
         return isVisible(learned[word])
     }
 
-    /**
-     * True when a single slip explains the word as a common dictionary word.
-     * Deliberately strict — one substitution, insertion, deletion or swap
-     * against a word of real corpus frequency.
-     */
-    /** Never waits for the dictionary to load: called on the UI thread. */
-    fun looksLikeTypo(word: String): Boolean {
-        if (!ready) return false
-        return looksLikeTypoLocked(word)
-    }
-
-    @Synchronized
-    private fun looksLikeTypoLocked(word: String): Boolean {
-        ensureLoaded()
-        return looksLikeTypoRaw(word)
-    }
-
-    private fun looksLikeTypoRaw(word: String): Boolean = intendedWord(word) != null
-
-    /** Keys next to each other on this language's layout (and shifted
-     *  pairs): the letters a fast thumb swaps for one another. */
-    private val neighbours: Map<Char, Set<Char>> by lazy {
-        try { Layouts.confusionMap(Layouts.byCode(langCode)) } catch (_: Exception) { emptyMap() }
+    private fun inLexicon(w: String): Boolean {
+        val l = lex ?: return false
+        return l.contains(w) || w.lowercase().let { it != w && l.contains(it) }
     }
 
     /**
-     * The dictionary word [word] is most likely a slip for, or null — judged
-     * the way a touch keyboard's spatial model sees slips, not by bare edit
-     * distance:
-     *
-     *  - a key next to the intended one ("هغخ" / "هغه": خ sits beside ه),
-     *    anywhere in the word, the last letter included;
-     *  - two letters swapped;
-     *  - an extra letter inside the word, or a doubled one;
-     *  - a letter missed inside the word.
-     *
-     * A different or extra LAST letter is not counted as a slip: in Pashto,
-     * Dari and Urdu that is where words inflect ("تاریخ" / "تاریخو"), so it
-     * would brand real words as typos. Bare edit distance also called any
-     * word a typo that happened to be one letter from a common one.
+     * Does a dictionary word, mistyped, explain [word] better than "a word we
+     * do not know"? Judged without the touches, so more leniently than a
+     * correction: when in doubt it is not taught.
      */
-    private fun intendedWord(word: String): String? {
-        val w = word.lowercase()
-        val n = w.length
-        if (n < 3 || seedSet.contains(w)) return null
-        val lex = seedSet
-        fun strong(v: String) = v != w && lex.freqOf(v) >= TYPO_KEY_FREQ
-        fun weak(v: String) = v != w && lex.freqOf(v) >= TYPO_EDIT_FREQ
-        // a neighbouring key
-        for (i in 0 until n) {
-            for (c in neighbours[w[i]] ?: continue) {
-                val v = w.substring(0, i) + c + w.substring(i + 1)
-                if (strong(v)) return v
-            }
-        }
-        // two letters swapped
-        for (i in 0 until n - 1) {
-            if (w[i] == w[i + 1]) continue
-            val v = w.substring(0, i) + w[i + 1] + w[i] + w.substring(i + 2)
-            if (strong(v)) return v
-        }
-        // an extra letter inside (or a doubled one at the end)
-        for (i in 0 until n) {
-            if (i == n - 1 && w[n - 1] != w[n - 2]) continue
-            val v = w.removeRange(i, i + 1)
-            if (weak(v)) return v
-        }
-        // a letter missed inside
-        val letters = neighbours.keys
-        for (i in 1 until n) {
-            for (c in letters) {
-                val v = w.substring(0, i) + c + w.substring(i)
-                if (weak(v)) return v
-            }
-        }
-        return null
+    private fun isSlip(word: String): Boolean {
+        if (inLexicon(word)) return false
+        return read(word, null, emptyList(), 6).slip
     }
 
     // ------------------------------------------------- dictionary cleanup
@@ -695,7 +557,7 @@ class WordStore(private val context: Context, private val langCode: String) {
     fun suspiciousLearned(): List<String> {
         ensureLoaded()
         return learned.entries
-            .filter { (w, e) -> !e.blocked && e.level < EXPLICIT && (e.suspect || looksLikeTypo(w)) }
+            .filter { (w, e) -> !e.blocked && e.level < EXPLICIT && (e.suspect || isSlip(w)) }
             .map { it.key }
             .sorted()
     }
@@ -735,22 +597,38 @@ class WordStore(private val context: Context, private val langCode: String) {
 
     @Synchronized
     private fun learnSequenceLocked(context: List<String>, next: String) {
-        if (!learnable(next)) return
+        if (next.none { it.isLetter() } || next.any { it.isDigit() } || next.length > 32) return
         // never teach a sequence ending in a typo the user did not confirm
-        if (!seedSet.contains(next) && learned[next]?.confirmed != true &&
+        if (!inLexicon(next) && learned[next]?.confirmed != true &&
             !isVisible(learned[next]) && !autoLearnable(next)) return
-        val ctx = context.takeLast(3)
-        if (ctx.isEmpty()) {
-            bump(START, next)
-        } else {
-            for (n in 1..ctx.size) bump(ctx.takeLast(n).joinToString(" "), next)
+        val w = canonical(next)
+        val ctx = context.takeLast(3).map { it.lowercase() }
+        if (ctx.isEmpty()) follow(START).add(w)
+        else for (n in 1..ctx.size) follow(ctx.takeLast(n).joinToString(" ")).add(w)
+        uses[w] = (uses[w] ?: 0f) + 1f
+        usesTotal += 1f
+        if (usesTotal > MAX_USES) {
+            val it = uses.entries.iterator()
+            usesTotal = 0f
+            while (it.hasNext()) {
+                val e = it.next()
+                e.setValue(e.value / 2)
+                if (e.value < 0.3f) it.remove() else usesTotal += e.value
+            }
         }
         dirty = true
     }
 
-    private fun bump(key: String, next: String) {
-        val m = bigrams.getOrPut(key) { HashMap() }
-        m[next] = (m[next] ?: 0) + 1
+    private fun follow(key: String) = follows.getOrPut(key) { Follow() }
+
+    /** A word as the dictionary writes it, so "The" at the start of a
+     *  sentence and "the" inside it are one. */
+    private fun canonical(w: String): String {
+        val l = lex ?: return w
+        val lc = w.lowercase()
+        if (lc == w) return w
+        val n = l.find(lc)
+        return if (n > 0 && l.freq(n) > 0) l.word(n) else w
     }
 
     /** Session model: offer [word] again in this field right away. */
@@ -763,9 +641,7 @@ class WordStore(private val context: Context, private val langCode: String) {
 
     @Synchronized
     private fun sessionLearnLocked(word: String) {
-        if (!autoLearnable(word)) return
-        if (learned[word]?.blocked == true) return
-        if (seedSet.contains(word)) return
+        if (learned[word]?.blocked == true || inLexicon(word) || !autoLearnable(word)) return
         session[word] = (session[word] ?: 0) + 1
     }
 
@@ -798,42 +674,13 @@ class WordStore(private val context: Context, private val langCode: String) {
     fun clearLearned() {
         ensureLoaded()
         learned.clear()
-        bigrams.clear()
+        follows.clear()
+        uses.clear(); usesTotal = 0f
         session.clear()
         revoked.clear()
         Io.writer.execute { try { revokedFile().delete() } catch (_: Exception) {} }
         dirty = true
         save()
-    }
-
-    /** Ranking weight of a learned word, on the corpus-frequency scale. */
-    private fun learnedFreq(e: Entry): Int =
-        if (e.level >= EXPLICIT) 30000 else 200 * e.level * e.level
-
-    /**
-     * Prefix completions: learned words first (by level), then seeds —
-     * which are already ordered by corpus frequency, so the most common
-     * words of the language come first.
-     */
-    @Synchronized
-    fun suggest(prefix: String, max: Int, useSeeds: Boolean): List<String> {
-        if (prefix.isEmpty()) return emptyList()
-        ensureLoaded()
-        val out = ArrayList<String>()
-        learned.entries
-            .asSequence()
-            .filter { isVisible(it.value) && it.key.startsWith(prefix) && it.key != prefix }
-            .sortedByDescending { it.value.level }
-            .take(max)
-            .forEach { out.add(it.key) }
-        if (useSeeds && out.size < max) {
-            for (w in seeds) {
-                if (out.size >= max) break
-                if (w.startsWith(prefix) && w != prefix && !out.contains(w) &&
-                    learned[w]?.blocked != true) out.add(w)
-            }
-        }
-        return out
     }
 
     /** True when the word is an established dictionary word (any case). */
@@ -846,411 +693,213 @@ class WordStore(private val context: Context, private val langCode: String) {
     @Synchronized
     private fun containsLocked(word: String): Boolean {
         ensureLoaded()
-        if (isTrusted(learned[word]) || seedSet.contains(word)) return true
+        if (isTrusted(learned[word]) || inLexicon(word)) return true
         val lc = word.lowercase()
-        return lc != word && (isTrusted(learned[lc]) || seedSet.contains(lc))
+        return lc != word && isTrusted(learned[lc])
     }
 
+    // ------------------------------------------------------ language model
     /**
-     * Layout-aware correction and completion.
-     *
-     * A weighted edit distance (substitute / insert / delete / transpose)
-     * scored against a spatial model, then combined with word frequency —
-     * how Gboard and Samsung rank candidates. Costs come from where the
-     * finger ACTUALLY landed when we have it ([taps]), so a letter next to
-     * the intended key is cheap and one across the keyboard is not.
-     *
-     * ## Why it stays fast with a quarter of a million words
-     *
-     * AOSP's keyboard walks a trie: words that share a beginning share the
-     * work for it, and a whole branch is dropped the moment its beginning is
-     * already too far from what was typed. The dictionary here is kept as a
-     * sorted array, which is the same trie laid out flat — neighbours share
-     * prefixes — so the walk keeps one DP column per character of the
-     * current path, recomputes only the columns past the prefix it shares
-     * with the previous word, and jumps over every word under a dead prefix
-     * with a binary search. Most of the dictionary is never touched.
-     *
-     * @param taps per-typed-character alternatives with costs, from
-     *   [SpatialModel.alternativesFor]; may be shorter than [typed] (or
-     *   empty), in which case [confusable] supplies a flat fallback.
+     * The words before the cursor, looked up once: how likely any word is to
+     * come next, by the language's model and by the user's own habits.
      */
-    @Synchronized
-    fun suggestSmart(
-        typed: String,
-        max: Int,
-        useSeeds: Boolean,
-        confusable: Map<Char, Set<Char>>,
-        taps: List<List<Pair<Char, Float>>> = emptyList()
-    ): List<Cand> {
-        if (typed.isEmpty()) return emptyList()
-        ensureLoaded()
-        val q = Query(typed.lowercase(), confusable, taps)
-        val top = TopK(max * 2)
-        val starts = q.startChars()
-
-        for ((w, e) in learned) {
-            if (!isVisible(e)) continue
-            if (!q.plausible(w) || w[0] !in starts) continue
-            q.walkSingle(w)
-            q.finalFor(w)?.let { (cost, bestJ) ->
-                // learned words lead their ties, as they did when listed first
-                val fs = freqScore(learnedFreq(e))
-                top.offer(q.scoreOf(w, fs, cost, bestJ), Int.MAX_VALUE, w, cost,
-                    w.length == q.n, seedSet.contains(w), w.length - bestJ, fs)
-            }
-        }
-        // this field's own words, offered at once (never as a correction)
-        for ((w, c) in session) {
-            if (learned.containsKey(w) || !q.plausible(w) || w[0] !in starts) continue
-            q.walkSingle(w)
-            q.finalFor(w)?.let { (cost, bestJ) ->
-                val fs = freqScore(learnedFreq(Entry(VISIBLE + c - 1, 0, 0, 0)))
-                top.offer(q.scoreOf(w, fs, cost, bestJ),
-                    Int.MAX_VALUE - 1, w, cost, w.length == q.n, false, w.length - bestJ, fs)
-            }
-        }
-        if (useSeeds) {
-            val lex = seedSet
-            for (ch in starts) {
-                val lo = lex.lowerBound(ch.toString(), 0, lex.size)
-                val hi = lex.lowerBound((ch + 1).toString(), lo, lex.size)
-                q.walkRange(lex, lo, hi) { k, cost, bestJ ->
-                    val w = lex.words[k]
-                    if (learned[w]?.blocked != true) {
-                        val fs = freqScore(lex.freq[k])
-                        top.offer(q.scoreOf(w, fs, cost, bestJ),
-                            Int.MAX_VALUE - 2 - lex.rank[k], w, cost, w.length == q.n, true, w.length - bestJ, fs)
-                    }
-                }
-            }
-        }
-        return top.sorted()
-            .distinctBy { it.word }
-            .take(max)
-            .map { it.copy(word = recase(typed, it.word)) }
-    }
-
-    /**
-     * Keeps the best [cap] candidates without allocating for the rest.
-     * Ranked by score, then by [order] (higher first), so equal scores still
-     * come out in dictionary-frequency order whatever order the walk found
-     * them in.
-     */
-    private class TopK(private val cap: Int) {
-        private val keys = LongArray(cap)
-        private val scores = IntArray(cap)
-        private val words = arrayOfNulls<String>(cap)
-        private val costs = FloatArray(cap)
-        private val same = BooleanArray(cap)
-        private val static = BooleanArray(cap)
-        private val extra = IntArray(cap)
-        private val freqs = IntArray(cap)
-        private var size = 0
-        private var minAt = 0
-
-        fun offer(score: Int, order: Int, w: String, cost: Float, sameLen: Boolean,
-                  isStatic: Boolean, ext: Int, fs: Int) {
-            val key = (score.toLong() shl 32) or (order.toLong() and 0xFFFFFFFFL)
-            val at = if (size < cap) size++ else {
-                if (key <= keys[minAt]) return
-                minAt
-            }
-            keys[at] = key; scores[at] = score; words[at] = w; costs[at] = cost; same[at] = sameLen
-            static[at] = isStatic; extra[at] = ext; freqs[at] = fs
-            if (size == cap) {
-                var m = 0
-                for (i in 1 until size) if (keys[i] < keys[m]) m = i
-                minAt = m
-            }
-        }
-
-        fun sorted(): List<Cand> = (0 until size)
-            .sortedByDescending { keys[it] }
-            .map { Cand(words[it]!!, scores[it], costs[it] < 0.001f, same[it], costs[it], static[it], extra[it], freqs[it]) }
-    }
-
-    /**
-     * One typed word, ready to be matched: per-position substitution costs
-     * as flat arrays (a Map<Char, Float> boxed a Character for every Arabic-
-     * script cell), and the DP columns of the current dictionary path.
-     *
-     * Column j holds, for every i, the cost of aligning the first i typed
-     * characters with the first j characters of the word. Only a diagonal
-     * band |i - j| <= slack is live: every length mismatch costs an insert
-     * or a delete, so cells outside it can never come in under budget.
-     */
-    private class Query(
-        val typed: String,
-        confusable: Map<Char, Set<Char>>,
-        taps: List<List<Pair<Char, Float>>>
-    ) {
-        val n = typed.length
-        val budget = when {
-            n <= 2 -> 0
-            n <= 4 -> 1
-            n <= 7 -> 2
-            else -> 3
-        }
-        private val maxCost = budget.toFloat()
-        private val slack = budget + 1
-        /** The walk never goes deeper than the typed text can reach. */
-        private val depth = n + slack
-        private val subChars = arrayOfNulls<CharArray>(n)
-        private val subVals = arrayOfNulls<FloatArray>(n)
-        private val cols = Array(depth + 1) { FloatArray(n + 1) }
-        private val colMin = FloatArray(depth + 1)
-        private val bestAt = FloatArray(depth + 1)
-        private val bestJAt = IntArray(depth + 1)
-        /** First typed position whose column counts as "the word may end here". */
-        private val lo = if (n - slack > 1) n - slack else 1
-
-        // the path currently held in [cols]
-        private var path: String = ""
-        private var pathDepth = 0
-        /** Depth where the path stopped: nothing deeper can help. */
-        private var frozen = Int.MAX_VALUE
+    private inner class Before(words: List<String>?) {
+        private val ctx = words.orEmpty().takeLast(3).map { it.lowercase() }
+        /** Model id of the last word (0 = start of a sentence), -1 unknown. */
+        val id: Int
+        /** The model's entry for the last two words together, or -1. */
+        val pair: Int
+        /** The user's sequences after one, two and three words. */
+        val own: List<Follow?>
 
         init {
-            for (i in 0 until n) {
-                val m = LinkedHashMap<Char, Float>()
-                m[typed[i]] = 0f
-                val alts = taps.getOrNull(i)
-                if (alts != null) {
-                    for ((ch, c) in alts) {
-                        val lc = ch.lowercaseChar()
-                        val prev = m[lc]
-                        if (prev == null || c < prev) m[lc] = c
-                    }
-                } else {
-                    confusable[typed[i]]?.forEach { ch ->
-                        val lc = ch.lowercaseChar()
-                        if (!m.containsKey(lc)) m[lc] = FALLBACK_SUB
-                    }
+            val l = lex
+            if (words == null || l == null) { id = -1; pair = -1; own = emptyList() }
+            else {
+                id = if (ctx.isEmpty()) 0 else l.idOf(l.find(ctx.last()))
+                val a = if (ctx.size >= 2) l.idOf(l.find(ctx[ctx.size - 2])) else 0
+                pair = if (id > 0 && a >= 0) l.pair(a, id) else -1
+                own = if (ctx.isEmpty()) listOf(follows[START])
+                else (1..ctx.size).map { follows[ctx.takeLast(it).joinToString(" ")] }
+            }
+        }
+
+        /** P(word) by the language alone, after these words. */
+        fun language(l: Lexicon, node: Int, plain: Float): Float {
+            if (id < 0 || node <= 0) return plain
+            val w = l.idOf(node)
+            if (w < 0) return plain * 0.4f
+            val e = l.pair(id, w)
+            var p = if (e >= 0) kotlin.math.exp(l.pairLnP(e)) else plain * 0.4f
+            if (pair >= 0) {
+                val s = l.tripleStart(pair)
+                val k = l.triples(pair)
+                if (k > 0) {
+                    var hit = 0f
+                    for (t in s until s + k) if (l.tripleWord(t) == w) { hit = kotlin.math.exp(l.tripleLnP(t)); break }
+                    p = if (hit > 0f) 0.75f * hit + 0.25f * p else 0.6f * p
                 }
-                subChars[i] = m.keys.toCharArray()
-                subVals[i] = m.values.toFloatArray()
             }
-            for (i in 0..n) cols[0][i] = if (i <= slack + 1) i * INS_COST else INF
-            colMin[0] = 0f
-            bestAt[0] = INF
-            bestJAt[0] = 0
+            return p
         }
 
-        /** Letters a match may start with: the typed first letter and its
-         *  neighbours, or the second one (an extra letter typed in front),
-         *  in both cases. */
-        fun startChars(): Set<Char> {
-            val s = HashSet<Char>()
-            for (c in subChars[0]!!) { s.add(c); s.add(c.uppercaseChar()) }
-            if (n >= 2) for (c in subChars[1]!!) { s.add(c); s.add(c.uppercaseChar()) }
-            return s
-        }
-
-        fun plausible(w: String): Boolean {
-            val m = w.length
-            if (m == 0 || m + budget < n || m > n + 12) return false
-            return !w.equals(typed, ignoreCase = true)
-        }
-
-        private fun sub(i: Int, c: Char): Float {
-            val cs = subChars[i]!!
-            for (k in cs.indices) if (cs[k] == c) return subVals[i]!![k]
-            return MISMATCH
-        }
-
-        /** Fill column j for character [c] (and [cp] before it) of the path. */
-        private fun column(j: Int, c: Char, cp: Char) {
-            val col = cols[j]
-            val pc = cols[j - 1]
-            val ppc = if (j >= 2) cols[j - 2] else null
-            col[0] = j * DEL_COST
-            var mn = col[0]
-            for (i in 1..n) {
-                if (i - j > slack || j - i > slack) { col[i] = INF; continue }
-                var best = pc[i - 1] + sub(i - 1, c)
-                val ins = col[i - 1] + INS_COST   // typed char not in the word
-                if (ins < best) best = ins
-                val del = pc[i] + DEL_COST        // word char the user missed
-                if (del < best) best = del
-                if (ppc != null && i > 1 && typed[i - 1] == cp && typed[i - 2] == c) {
-                    val tr = ppc[i - 2] + TRANSPOSE_COST
-                    if (tr < best) best = tr
-                }
-                col[i] = best
-                if (best < mn) mn = best
+        /** P(word) here for this user. [trust] scales how fast the user's own
+         *  sequences take over from the language's. */
+        fun blended(l: Lexicon?, word: String, node: Int, trust: Float): Float {
+            val plain = plainP(l, word, node)
+            var p = if (l != null) language(l, node, plain) else plain
+            if (usesTotal > 0f) {
+                val k = minOf(0.35f, usesTotal / (usesTotal + 2500f))
+                p = k * (uses[word] ?: 0f) / usesTotal + (1 - k) * p
             }
-            colMin[j] = mn
-            // the typed text may stop anywhere in the word (completion)
-            val end = if (j >= lo) col[n] else INF
-            if (end < bestAt[j - 1]) { bestAt[j] = end; bestJAt[j] = j }
-            else { bestAt[j] = bestAt[j - 1]; bestJAt[j] = bestJAt[j - 1] }
-        }
-
-        /**
-         * Extend the held path to [w], reusing the columns of the prefix it
-         * shares with the previous word. Returns the depth reached.
-         */
-        private fun extend(w: String): Int {
-            var d = 0
-            val lim = minOf(pathDepth, w.length)
-            while (d < lim && w[d] == path[d]) d++
-            if (frozen <= d) return frozen   // shares a prefix that already ended the walk
-            frozen = Int.MAX_VALUE
-            val target = minOf(w.length, depth)
-            var j = d
-            while (j < target) {
-                j++
-                column(j, w[j - 1].lowercaseChar(), if (j >= 2) w[j - 2].lowercaseChar() else ' ')
-                if (colMin[j] > maxCost) { frozen = j; break }
+            for ((i, m) in own.withIndex()) {
+                if (m == null || m.total <= 0f) continue
+                val k = m.total / (m.total + SHY[i] / trust)
+                p = k * (m.next[word] ?: 0f) / m.total + (1 - k) * p
             }
-            path = w
-            pathDepth = j
-            return j
-        }
-
-        /** Walk one word on its own (learned words: no shared order). */
-        fun walkSingle(w: String) {
-            pathDepth = 0
-            frozen = Int.MAX_VALUE
-            extend(w)
-        }
-
-        /** Cost and alignment end for the word just walked, or null. */
-        fun finalFor(w: String): Pair<Float, Int>? {
-            val j = minOf(pathDepth, minOf(w.length, depth))
-            val c = bestAt[j]
-            return if (c > maxCost) null else c to bestJAt[j]
-        }
-
-        /**
-         * Walk every word in [lo, hi) of the sorted dictionary, calling
-         * [hit] for each one within budget.
-         */
-        fun walkRange(lex: Lexicon, lo: Int, hi: Int, hit: (Int, Float, Int) -> Unit) {
-            pathDepth = 0
-            path = ""
-            frozen = Int.MAX_VALUE
-            var k = lo
-            while (k < hi) {
-                val w = lex.words[k]
-                val j = extend(w)
-                val stopped = frozen == j
-                val end = minOf(j, minOf(w.length, depth))
-                val cost = bestAt[end]
-                if (stopped && cost > maxCost) {
-                    // nothing under this prefix can match: jump past it
-                    k = lex.lowerBound(w.substring(0, j) + '￿', k + 1, hi)
-                    continue
-                }
-                if (cost <= maxCost && plausible(w)) hit(k, cost, bestJAt[end])
-                k++
-            }
-        }
-
-        fun scoreOf(w: String, freq: Int, cost: Float, bestJ: Int): Int {
-            val m = w.length
-            // One scale for everything, the way a probabilistic decoder ranks:
-            // log-frequency (40 points per factor e) minus what the match
-            // costs. A slip costs ~80 per unit (an everyday slip is ~7x less
-            // likely than none), so "teh" offers the common "the" before the
-            // rare exact completion "tehran"; an exact prefix still gets a
-            // head start, since the user is usually mid-word.
-            var s = 10000 + freq - (cost * 80f).toInt()
-            if (cost < 0.001f) s += 100
-            // prefer finishing the word soon over a long completion
-            s -= (m - bestJ) * 6
-            s -= (m - n).coerceAtLeast(0) * 2
-            return s
+            return p
         }
     }
 
-    /**
-     * How unlikely it is that the user meant [word] when they typed [typed]
-     * and ended the word — the measure the auto-replace decision weighs,
-     * modelled on how Samsung's touch model (KPM) and wildcards see slips:
-     *
-     *  - a key next to the intended one, a missed letter, an extra letter
-     *    or two swapped letters are everyday slips;
-     *  - a letter from across the keyboard is rare ([FAR_SUB]);
-     *  - letters missing at the END are unlikely once the user has ended
-     *    the word with space ([END_DEL], Fluency's prefix probability).
-     *
-     * Whole-word weighted Damerau-Levenshtein; [taps] / [confusable] give
-     * the per-position neighbour costs, as in [suggestSmart].
-     */
-    /** One way of reading a typed word as [word]: what it costs, how many
-     *  letters it adds after the typed ones (a completion), and whether it
-     *  stays within the slip limits. */
-    class Reading(val cost: Float, val completion: Int, val withinLimits: Boolean)
+    /** P(word) by itself. A learned word counts as one of middling use, more
+     *  so the better it is known. */
+    private fun plainP(l: Lexicon?, word: String, node: Int): Float {
+        val own = learned[word]?.takeIf { it.level > 0 }?.let { 4e-6f * minOf(it.level, 12) }
+            ?: if (session.containsKey(word)) 4e-6f else 0f
+        val lang = if (l != null && node > 0 && l.freq(node) > 0) kotlin.math.exp(l.lnP(l.freq(node))) else 0f
+        return maxOf(own, lang, 1e-10f)
+    }
 
-    fun replaceReading(
-        typed: String, word: String,
-        confusable: Map<Char, Set<Char>>,
-        taps: List<List<Pair<Char, Float>>> = emptyList()
-    ): Reading {
-        val t = typed.lowercase()
-        val w = word.lowercase()
-        val n = t.length
-        val m = w.length
-        fun sub(i: Int, c: Char): Float {
-            if (t[i] == c) return 0f
-            taps.getOrNull(i)?.let { alts ->
-                for ((ch, cost) in alts) if (ch.lowercaseChar() == c) return cost
-                return FAR_SUB
-            }
-            return if (confusable[t[i]]?.any { it.lowercaseChar() == c } == true) FALLBACK_SUB else FAR_SUB
+    // ------------------------------------------------- reading a typed word
+    /**
+     * Reads a typed string: is it a word, what else could it be, and should
+     * something replace it when the word ends.
+     *
+     * @param before the words before it, oldest first; null when unknown
+     * @param near for each letter, the keys its touch may have been aimed at
+     *   ([SpatialModel.alternativesFor]); empty when there were no touches
+     */
+    @Synchronized
+    fun analyse(typed: String, before: List<String>?, near: List<List<Pair<Char, Float>>>, max: Int, useSeeds: Boolean): Reading {
+        if (typed.isEmpty()) return Reading(false, emptyList(), null, false)
+        ensureLoaded()
+        val r = read(typed, before, near, max, useSeeds)
+        return if (r.target != null && isRevoked(typed)) Reading(r.known, r.cands, null, r.slip) else r
+    }
+
+    private fun read(typed: String, before: List<String>?, near: List<List<Pair<Char, Float>>>, max: Int,
+                     useSeeds: Boolean = true): Reading {
+        val l = lex
+        val dec = decoder
+        val sl = slips
+        if (l == null || dec == null || sl == null) return Reading(false, emptyList(), null, false)
+        val q = dec.Query(typed, near)
+        val here = Before(before)
+        val out = LinkedHashMap<String, Cand>()
+        val self = l.find(q.text)
+        val selfFreq = if (self > 0) l.freq(self) else 0
+        val taught = learned[typed] ?: learned[q.text]
+        val known = selfFreq > 0 || isTrusted(taught)
+
+        fun offer(word: String, node: Int, h: Decoder.Hit) {
+            if (word.equals(typed, ignoreCase = true) && (word == typed || l.flag(node) == 0)) return
+            if (learned[word]?.blocked == true) return
+            val price = minOf(h.err, h.ahead)
+            val s = kotlin.math.ln(here.blended(l, word, node, 0.6f)) - price
+            val old = out[word]
+            if (old == null || s > old.score) out[word] = Cand(word, s, h.err, node > 0 && l.freq(node) > 0)
         }
-        // cost, plus the slips taken on the cheapest path, packed per cell:
-        // extra letters, missed letters, swaps, wrong letters
-        val d = Array(n + 1) { FloatArray(m + 1) }
-        val ops = Array(n + 1) { LongArray(m + 1) }
-        // the first letter is the one users get right most often (a decoder's
-        // usual prior), so a missed or extra FIRST letter costs more
-        for (i in 0..n) { d[i][0] = if (i == 0) 0f else AC_EDGE + (i - 1) * AC_INS; ops[i][0] = i * OP_INS }
-        for (j in 1..m) {
-            d[0][j] = if (n == 0) j * END_DEL else AC_EDGE + (j - 1) * AC_DEL
-            ops[0][j] = j * (if (n == 0) OP_END else OP_DEL)
+        fun offerNode(node: Int, h: Decoder.Hit) {
+            if (node <= 0 || l.flag(node) == Lexicon.HIDDEN) return
+            offer(l.word(node), node, h)
         }
-        for (i in 1..n) for (j in 1..m) {
-            val sc = sub(i - 1, w[j - 1])
-            var best = d[i - 1][j - 1] + sc
-            var op = ops[i - 1][j - 1] + if (sc > 0f) OP_SUB else 0L
-            // an extra letter; cheap when it repeats the one before it
-            val ins = d[i - 1][j] + when {
-                i > 1 && t[i - 1] == t[i - 2] -> AC_DOUBLE
-                // a stray key just before space is rarer than a near miss
-                // on the last letter ("خپلع" is "خپله", not "خپل" + ع)
-                i == n -> AC_INS_END
-                else -> AC_INS
+        if (useSeeds) {
+            for (h in q.search(POOL)) offerNode(h.node, h)
+            // words that belong here but are too rare on their own to have
+            // been found: what usually follows the words before
+            if (here.id >= 0 && typed.length >= 2) {
+                for (e in l.pairStart(here.id) until l.pairEnd(here.id)) {
+                    val node = l.nodeOf(l.pairWord(e))
+                    val w = l.word(node)
+                    if (w !in out) q.against(w)?.let { offerNode(node, it) }
+                }
             }
-            if (ins < best) { best = ins; op = ops[i - 1][j] + OP_INS }
-            // a word letter the user did not type; past the last typed
-            // letter that is a completion, not a slip
-            val end = i == n
-            val del = d[i][j - 1] + when {
-                end -> END_DEL
-                j > 1 && w[j - 1] == w[j - 2] -> AC_DOUBLE
-                else -> AC_DEL
-            }
-            if (del < best) { best = del; op = ops[i][j - 1] + if (end) OP_END else OP_DEL }
-            if (i > 1 && j > 1 && t[i - 1] == w[j - 2] && t[i - 2] == w[j - 1]) {
-                val tr = d[i - 2][j - 2] + AC_SWAP
-                if (tr < best) { best = tr; op = ops[i - 2][j - 2] + OP_SWAP }
-            }
-            d[i][j] = best
-            ops[i][j] = op
         }
-        // Samsung's limits for a typo fix: at most one extra letter, one
-        // missed letter and one swap, and two wrong letters. Beyond that the
-        // reading is far-fetched, whatever the sum says.
-        val o = ops[n][m]
-        val slips = (o and 0xFF) + ((o shr 8) and 0xFF) + ((o shr 16) and 0xFF) + ((o shr 24) and 0xFF)
-        // and in all, two slips in a short word, three in a long one
-        val over = (o and 0xFF) > 1 || ((o shr 8) and 0xFF) > 1 ||
-            ((o shr 16) and 0xFF) > 1 || ((o shr 24) and 0xFF) > 2 ||
-            slips > (if (n <= 6) 2 else 3)
-        return Reading(d[n][m] + if (over) BEYOND_LIMITS else 0f, ((o shr 32) and 0xFF).toInt(), !over)
+        for (m in here.own) if (m != null) for ((w, _) in m.next) if (w !in out) {
+            val node = l.find(w.lowercase())
+            q.against(w)?.let { offer(w, if (node > 0 && l.freq(node) > 0) node else -1, it) }
+        }
+        val a = q.text[0]
+        val starts = sl.forLetter(a).filter { it.second < 6f }.map { it.first } + (if (q.n > 1) listOf(q.text[1]) else emptyList())
+        for ((w, e) in learned) {
+            if (!isVisible(e) || w in out || w[0].lowercaseChar() !in starts && (w.length < 2 || w[1] != a)) continue
+            q.against(w)?.let { offer(w, -1, it) }
+        }
+        for (w in session.keys) if (w !in out && w != typed) q.against(w)?.let { offer(w, -1, it) }
+        if (!known && useSeeds) splits(l, sl, q.text, here)?.let {
+            out[it.word] = it
+            // "داقتصاد" is "د اقتصاد", not "اقتصاد" with a letter too many
+            if (it.err == GENITIVE) out.remove(it.word.substring(2))
+        }
+
+        val cands = out.values.sortedByDescending { it.score }
+        // ---- the string as typed is a reading too
+        val asTyped = if (selfFreq > 0) {
+            val bias = if (selfFreq == 1) GHOST_BIAS else RARE_BIAS
+            kotlin.math.ln(here.blended(l, typed, self, 0.6f)) + bias
+        } else if (known || isVisible(taught)) kotlin.math.ln(plainP(l, typed, -1)) + RARE_BIAS
+        else -l.lnTotal + UNKNOWN + (UNSETTLED[langCode] ?: 0f)
+        fun whole(c: Cand) = c.err < Decoder.INF && c.static
+        // as a finished word: only the slips count, not what may still come
+        val ended = cands.filter { it.err < Decoder.INF }.map { it to finished(it, here, l) }.sortedByDescending { it.second }
+        val first = ended.firstOrNull { whole(it.first) }
+        val second = ended.firstOrNull { it !== first }
+        val gain = if (first == null) -99f else first.second - asTyped
+        val need = SURE + when { q.n <= 2 -> 2.4f; q.n == 3 -> 0.9f; else -> 0f } + (if (first?.first?.split == true) 1.0f else 0f) +
+            (if (known) 1.2f else 0f)
+        val taughtHere = isVisible(taught) || inSession(typed) || (uses[typed] ?: 0f) >= 1.5f
+        val open = !known || (selfFreq in 1..RARE && !isTrusted(taught))
+        val target = first?.first?.takeIf {
+            open && !taughtHere && gain >= need && (second == null || first.second - second.second >= CLEAR)
+        }
+        // "i" → "I", "i'm" → "I'm"
+        val mine = selfFreq > 0 && a == 'i' && langCode == "en" && typed == q.text && (typed.length == 1 || typed[1] == '\'')
+        if (mine) return Reading(true, cands.take(max), Cand(l.word(self), 0f, 0f, true), false)
+        val slip = !known && gain > -0.4f
+        return Reading(known, cands.take(max).map { Cand(recase(typed, it.word), it.score, it.err, it.static, it.split) },
+            target?.let { Cand(recase(typed, it.word), it.score, it.err, it.static, it.split) }, slip)
+    }
+
+    /** The score of a candidate if the user has typed all of it. */
+    private fun finished(c: Cand, here: Before, l: Lexicon): Float {
+        if (c.split) return c.score
+        val n = l.find(c.word.lowercase())
+        return kotlin.math.ln(here.blended(l, c.word, if (n > 0 && l.freq(n) > 0) n else -1, 0.6f)) - c.err
+    }
+
+    /** "دکور" → "د کور": two words with the space missed, or with a letter of
+     *  the row above hit instead of it. */
+    private fun splits(l: Lexicon, sl: Slips, t: String, here: Before): Cand? {
+        if (t.length < 4) return null
+        var best: Cand? = null
+        fun tryAt(a: String, b: String, price: Float) {
+            val x = l.find(a); if (x <= 0 || l.freq(x) < COMMON) return
+            val y = l.find(b); if (y <= 0 || l.freq(y) < COMMON) return
+            if (l.flag(x) == Lexicon.HIDDEN || l.flag(y) == Lexicon.HIDDEN) return
+            // one-letter words are few, and most cuts next to one are chance
+            if (a.length == 1 && l.freq(x) < ONE_LETTER || b.length == 1 && l.freq(y) < ONE_LETTER) return
+            val wa = l.word(x)
+            val s = kotlin.math.ln(here.blended(l, wa, x, 0.6f)) - price +
+                kotlin.math.ln(Before(listOf(wa)).language(l, y, plainP(l, b, y)))
+            if (best == null || s > best!!.score) best = Cand(wa + " " + l.word(y), s, price, static = true, split = true)
+        }
+        for (i in 1 until t.length) {
+            // "دپاکستان": many write the Pashto genitive on to its word
+            val price = if (i == 1 && langCode == "ps" && t[0] == 'د') GENITIVE else NO_SPACE
+            tryAt(t.substring(0, i), t.substring(i), price)
+        }
+        for (i in 2 until t.length - 2) if (t[i] in sl.aboveSpace) tryAt(t.substring(0, i), t.substring(i + 1), WRONG_SPACE)
+        return best
     }
 
     /** Matching is case-insensitive; give the suggestion the user's case:
@@ -1264,47 +913,51 @@ class WordStore(private val context: Context, private val langCode: String) {
             w.replaceFirstChar { it.titlecase() }
     }
 
+    // ---------------------------------------------------------- next word
     /**
-     * Corpus frequencies span 1 … ~1,000,000, so they are folded onto a log
-     * scale (≈ 0–550). One log-unit step (~40 points) weighs the same as one
-     * extra character of completion length, keeping very common words ahead
-     * without ever outranking an exact match with an error match.
-     */
-    private fun freqScore(c: Int): Int = (ln(1.0 + c) * 40.0).toInt()
-
-    /**
-     * Next-word prediction from the words before the cursor ([context],
-     * oldest first; empty = a new message). The user's own sequences come
-     * first, longest matching context first (three words, then two, then
-     * one — back-off); a pair has to have been seen twice before it is
-     * offered, Samsung's frequency threshold. The most common words of the
-     * language fill the remaining slots.
+     * The words likeliest to come next after [context] (oldest first; empty
+     * at the start of a message).
      */
     @Synchronized
-    fun suggestNext(context: List<String>, max: Int, useSeeds: Boolean): List<String> {
+    fun predict(context: List<String>, max: Int, useSeeds: Boolean): List<String> {
         ensureLoaded()
-        val out = ArrayList<String>()
-        val ctx = context.takeLast(3)
-        val keys = if (ctx.isEmpty()) listOf(START)
-            else (ctx.size downTo 1).map { ctx.takeLast(it).joinToString(" ") }
-        for (k in keys) {
-            if (out.size >= max) break
-            bigrams[k]?.entries
-                ?.filter { it.value >= 2 && learned[it.key]?.blocked != true }
-                ?.sortedByDescending { it.value }
-                ?.forEach { if (out.size < max && it.key !in out) out.add(it.key) }
-        }
-        // a new message with nothing learned yet: no guess beats an empty strip
-        if (useSeeds && ctx.isNotEmpty() && out.size < max) {
-            val prev = ctx.last()
-            for (w in seeds) {
-                if (out.size >= max) break
-                // dictionary files may carry punctuation tokens ("." etc.);
-                // never predict those as next words
-                if (w != prev && !out.contains(w) && w.any { it.isLetter() }) out.add(w)
+        val l = lex
+        val here = Before(context)
+        val pool = HashMap<String, Int>()
+        for (m in here.own) m?.next?.keys?.forEach { w ->
+            if (learned[w]?.blocked != true) {
+                val n = l?.find(w.lowercase()) ?: -1
+                pool[w] = if (l != null && n > 0 && l.freq(n) > 0) n else -1
             }
         }
-        return out
+        if (context.isEmpty()) {
+            // a fresh message: only openings the user has used before — no
+            // guess beats an empty strip, which shows the shortcuts instead
+            val m = here.own.firstOrNull() ?: return emptyList()
+            return m.next.entries.filter { it.value >= 1.6f && it.key in pool }.sortedByDescending { it.value }.take(max).map { it.key }
+        }
+        val prev = context.last()
+        if (l != null && useSeeds) {
+            fun add(id: Int) { val n = l.nodeOf(id); if (l.flag(n) != Lexicon.HIDDEN) l.word(n).let { if (learned[it]?.blocked != true) pool[it] = n } }
+            if (here.pair >= 0) for (t in l.tripleStart(here.pair).let { it until it + l.triples(here.pair) }) add(l.tripleWord(t))
+            if (here.id > 0) for (e in l.pairStart(here.id) until l.pairEnd(here.id)) add(l.pairWord(e))
+            if (pool.size < max) {
+                // nothing is known about this word: what this user says most,
+                // then what everyone does
+                uses.entries.sortedByDescending { it.value }.take(12).forEach { (w, _) ->
+                    if (w.length > 2 && learned[w]?.blocked != true) pool.getOrPut(w) { l.find(w.lowercase()) }
+                }
+                for (id in 1..minOf(30, l.modelSize)) add(id)
+            }
+        }
+        pool.keys.removeAll { it.equals(prev, ignoreCase = true) && (here.own.firstOrNull()?.next?.get(it) ?: 0f) < 1.5f }
+        return pool.entries.map { (w, n) ->
+            val p = here.blended(l, w, n, 1f)
+            // how much likelier than anywhere else: words that follow
+            // everything say little here
+            val lift = minOf(MAX_LIFT, kotlin.math.ln(p / maxOf(plainP(l, w, n), 1e-7f)))
+            w to kotlin.math.ln(p) + LIFT * lift
+        }.sortedByDescending { it.second }.take(max).map { it.first }
     }
 
     /**
@@ -1355,7 +1008,7 @@ class WordStore(private val context: Context, private val langCode: String) {
         // snapshot on the caller's thread, write on the background thread so
         // saving never stalls the keyboard
         val words = try {
-            val sb = StringBuilder(HEADER).append('\n')
+            val sb = StringBuilder(if (oldRules) HEADER_V2 else HEADER).append('\n')
             // keep the store bounded: strongest and most recent words first
             val entries = learned.entries
                 .sortedWith(compareByDescending<Map.Entry<String, Entry>> { it.value.level }
@@ -1369,13 +1022,16 @@ class WordStore(private val context: Context, private val langCode: String) {
         } catch (_: Exception) { null }
         val pairs = try {
             val sb = StringBuilder()
-            var n = 0
-            val all = ArrayList<Triple<String, String, Int>>()
-            for ((w1, m) in bigrams) for ((w2, c) in m) all.add(Triple(w1, w2, c))
-            all.sortByDescending { it.third }
-            for ((w1, w2, c) in all) {
-                sb.append(w1).append('\t').append(w2).append('\t').append(c).append('\n')
-                if (++n >= 40000) break
+            for ((w, c) in uses.entries.sortedByDescending { it.value }.take(8000)) {
+                sb.append(USES).append('\t').append(w).append('\t').append(round(c)).append('\n')
+            }
+            val all = ArrayList<Triple<String, String, Float>>()
+            for ((k, m) in follows) for ((w, c) in m.next) if (c >= 0.25f) all.add(Triple(k, w, c))
+            // over the limit the weakest go, one-word contexts last
+            if (all.size > MAX_PAIRS) all.sortByDescending { (k, _, c) -> c + if (' ' in k) 0f else 1f }
+            for (i in 0 until minOf(all.size, MAX_PAIRS)) {
+                val (k, w, c) = all[i]
+                sb.append(k).append('\t').append(w).append('\t').append(round(c)).append('\n')
             }
             sb.toString()
         } catch (_: Exception) { null }

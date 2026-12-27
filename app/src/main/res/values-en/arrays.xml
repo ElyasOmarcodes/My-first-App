@@ -10,6 +10,7 @@
 
     <string-array name="theme_names">
         <item>MultiLing ✦</item>
+        <item>Dynamic ✦</item>
         <item>Modern ✦</item>
         <item>Green Pro ✦</item>
         <item>Blue Pro ✦</item>
@@ -59,5 +60,28 @@
         <item>Never suggest</item>
         <item>Suggest once</item>
         <item>Always suggest</item>
+    </string-array>
+
+    <string-array name="emoji_families">
+        <item>Smileys &amp; emotion</item>
+        <item>People &amp; hands</item>
+        <item>Animals &amp; nature</item>
+        <item>Food &amp; drink</item>
+        <item>Activities</item>
+        <item>Travel &amp; places</item>
+        <item>Objects</item>
+        <item>Symbols</item>
+        <item>Flags</item>
+    </string-array>
+
+    <string-array name="kaomoji_moods">
+        <item>Happy</item>
+        <item>Love</item>
+        <item>Sad</item>
+        <item>Angry</item>
+        <item>Surprised</item>
+        <item>Animals</item>
+        <item>Gestures</item>
+        <item>More</item>
     </string-array>
 </resources>

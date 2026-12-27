@@ -114,12 +114,12 @@ class ShortcutsFragment : Fragment(R.layout.frag_shortcuts) {
             item.findViewById<TextView>(R.id.sc_initial).apply {
                 text = e.first.take(1)
                 androidx.core.view.ViewCompat.setBackgroundTintList(this,
-                    android.content.res.ColorStateList.valueOf(Ui.color(c, tone.bg)))
-                setTextColor(Ui.color(c, tone.fg))
+                    android.content.res.ColorStateList.valueOf(Ui.bg(c, tone)))
+                setTextColor(Ui.fg(c, tone))
             }
             item.findViewById<TextView>(R.id.sc_key).apply {
                 text = e.first
-                setTextColor(Ui.color(c, tone.fg))
+                setTextColor(Ui.fg(c, tone))
             }
             // a line break inside a phrase is shown as a mark, not a broken card
             item.findViewById<TextView>(R.id.sc_text).text = e.second.replace("\n", " ⏎ ")
@@ -151,11 +151,11 @@ class ShortcutsFragment : Fragment(R.layout.frag_shortcuts) {
         for ((i, l) in langs.withIndex()) {
             val card = row.getChildAt(i) as com.google.android.material.card.MaterialCardView
             val on = l.code == store.lang
-            val fg = Ui.color(c, l.tone.fg)
-            val bg = Ui.color(c, l.tone.bg)
-            val surface = Ui.color(c, R.color.card)
+            val fg = Ui.fg(c, l.tone)
+            val bg = Ui.bg(c, l.tone)
+            val surface = Ui.attr(c, R.attr.hkCard)
             card.setCardBackgroundColor(if (on) androidx.core.graphics.ColorUtils.blendARGB(surface, bg, 0.7f) else surface)
-            card.strokeColor = if (on) fg else Ui.color(c, R.color.card_stroke)
+            card.strokeColor = if (on) fg else Ui.attr(c, R.attr.hkCardStroke)
             card.isSelected = on
             card.contentDescription = l.name
             card.findViewById<TextView>(R.id.lp_badge).apply {

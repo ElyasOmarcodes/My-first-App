@@ -60,6 +60,26 @@ android {
   kotlinOptions {
     jvmTarget = "17"
   }
+
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all {
+        it.maxHeapSize = "3g"
+        it.systemProperty("robolectric.graphicsMode", "NATIVE")
+        // -Pshots=<dir> writes the pictures; without it the tests only check
+        // that every screen draws
+        it.systemProperty("shots", (project.findProperty("shots") ?: "").toString())
+        it.systemProperty("shotNames", (project.findProperty("shotNames") ?: "").toString())
+        // -Pbench=<dir> measures the dictionary engine on the texts there
+        it.systemProperty("bench", (project.findProperty("bench") ?: "").toString())
+        it.systemProperty("benchLang", (project.findProperty("benchLang") ?: "").toString())
+        (project.findProperty("robolectricRepo") as String?)?.let { r ->
+          it.systemProperty("robolectric.dependency.repo.url", r)
+        }
+      }
+    }
+  }
 }
 
 dependencies {
@@ -74,4 +94,10 @@ dependencies {
   implementation(libs.play.app.update)
   // pure-Java LZMA2 decoder for the .xz-compressed frequency dictionaries
   implementation(libs.xz)
+  // the colour wheel and brightness slider behind every "pick a colour"
+  implementation(libs.color.picker)
+
+  // renders the keyboard and the screens to PNG on the JVM (see ScreensTest)
+  testImplementation(libs.junit)
+  testImplementation(libs.robolectric)
 }

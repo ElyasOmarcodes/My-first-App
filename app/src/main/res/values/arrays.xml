@@ -24,6 +24,7 @@
 
     <string-array name="theme_names">
         <item>ملټي لینګ (MultiLing) ✦</item>
+        <item>متحرک (Dynamic) ✦</item>
         <item>مډرن (Modern) ✦</item>
         <item>شین پرو (Green) ✦</item>
         <item>آبي پرو (Blue) ✦</item>
@@ -34,6 +35,7 @@
     </string-array>
     <string-array name="theme_values">
         <item>p_multiling</item>
+        <item>p_dynamic</item>
         <item>p_modern</item>
         <item>p_green</item>
         <item>p_blue</item>
@@ -120,5 +122,28 @@
         <item>never</item>
         <item>once</item>
         <item>always</item>
+    </string-array>
+
+    <string-array name="emoji_families">
+        <item>مسکا او احساسات</item>
+        <item>خلک او لاسونه</item>
+        <item>ژوي او طبیعت</item>
+        <item>خواړه او څښاک</item>
+        <item>لوبې او فعالیت</item>
+        <item>سفر او ځایونه</item>
+        <item>شیان</item>
+        <item>نښې</item>
+        <item>بیرغونه</item>
+    </string-array>
+
+    <string-array name="kaomoji_moods">
+        <item>خوشحاله</item>
+        <item>مینه</item>
+        <item>خفه</item>
+        <item>په قهر</item>
+        <item>حیران</item>
+        <item>ژوي</item>
+        <item>اشارې</item>
+        <item>نور</item>
     </string-array>
 </resources>

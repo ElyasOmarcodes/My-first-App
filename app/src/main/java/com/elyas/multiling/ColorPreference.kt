@@ -83,7 +83,7 @@ class ColorPreference(context: Context, attrs: AttributeSet?) : Preference(conte
         val d = GradientDrawable()
         d.shape = GradientDrawable.OVAL
         d.setColor(value)
-        d.setStroke(Ui.dp(context, 1.5f), Ui.color(context, R.color.card_stroke))
+        d.setStroke(Ui.dp(context, 1.5f), Ui.attr(context, R.attr.hkCardStroke))
         sw.background = d
         val s = Ui.dp(context, 30f)
         frame.addView(sw, android.view.ViewGroup.LayoutParams(s, s))
@@ -114,7 +114,7 @@ class ColorPreference(context: Context, attrs: AttributeSet?) : Preference(conte
             val d = GradientDrawable()
             d.setColor(picked)
             d.cornerRadius = Ui.dp(c, 18f).toFloat()
-            d.setStroke(Ui.dp(c, 1f), Ui.color(c, R.color.card_stroke))
+            d.setStroke(Ui.dp(c, 1f), Ui.attr(c, R.attr.hkCardStroke))
             patch.background = d
             patchLabel.text = String.format("#%08X", picked)
             // label in whichever of black/white stays legible on the colour
@@ -148,7 +148,7 @@ class ColorPreference(context: Context, attrs: AttributeSet?) : Preference(conte
                 d.setStroke(
                     Ui.dp(c, if (on) 2.5f else 1f),
                     if (on) Ui.attr(c, com.google.android.material.R.attr.colorOnSurface)
-                    else Ui.color(c, R.color.card_stroke)
+                    else Ui.attr(c, R.attr.hkCardStroke)
                 )
                 sw.background = d
             }

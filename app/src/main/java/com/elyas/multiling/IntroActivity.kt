@@ -10,7 +10,6 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.preference.PreferenceManager
 import com.google.android.material.button.MaterialButton
@@ -21,17 +20,13 @@ import com.google.android.material.button.MaterialButton
  * (swipe or Next), with growing dots underneath. Finishing — or skipping —
  * marks the intro done and opens the app.
  */
-class IntroActivity : AppCompatActivity() {
+class IntroActivity : HkActivity() {
 
     companion object {
         const val PREF_DONE = "intro_done"
 
         fun needed(c: Context): Boolean =
             !PreferenceManager.getDefaultSharedPreferences(c).getBoolean(PREF_DONE, false)
-    }
-
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(AppLocale.wrap(newBase))
     }
 
     private lateinit var pages: List<View>
@@ -222,8 +217,8 @@ class IntroActivity : AppCompatActivity() {
                      done: Boolean, available: Boolean, onClick: () -> Unit) {
         val num = v.findViewById<TextView>(R.id.st_num)
         val tone = if (done) Ui.Tone.GREEN else Ui.Tone.VIOLET
-        ViewCompat.setBackgroundTintList(num, ColorStateList.valueOf(Ui.color(this, tone.bg)))
-        num.setTextColor(Ui.color(this, tone.fg))
+        ViewCompat.setBackgroundTintList(num, ColorStateList.valueOf(Ui.bg(this, tone)))
+        num.setTextColor(Ui.fg(this, tone))
         num.text = if (done) "✓" else Ui.digits(this, n)
         v.findViewById<TextView>(R.id.st_title).setText(title)
         v.findViewById<TextView>(R.id.st_sub).setText(sub)

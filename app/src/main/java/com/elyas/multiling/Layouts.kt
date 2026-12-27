@@ -254,47 +254,64 @@ object Layouts {
     }
 
     /**
-     * Edit/control panel, like classic multilingual keyboards:
-     * Esc Paste ▲ Copy Del / Tab ◀ All ▶ Cut / Sel Home ▼ End ⌫
+     * The control page: the arrows form a cross in the middle in the letter
+     * keys' look, and everything that acts on text surrounds them.
      */
-    fun editPanel(): List<List<KeyDef>> = listOf(
-        listOf(
-            KeyDef("Esc", code = Keys.ESC),
-            KeyDef("Paste", code = Keys.PASTE),
-            KeyDef("▲", code = Keys.ARROW_UP, repeatable = true),
-            KeyDef("Copy", code = Keys.COPY),
-            KeyDef("Del.", code = Keys.FWD_DEL, repeatable = true)
-        ),
-        listOf(
-            KeyDef("Tab ⇥", code = Keys.TAB),
-            KeyDef("◀", code = Keys.ARROW_LEFT, repeatable = true),
-            KeyDef("All", code = Keys.SELECT_ALL),
-            KeyDef("▶", code = Keys.ARROW_RIGHT, repeatable = true),
-            KeyDef("Cut", code = Keys.CUT)
-        ),
-        listOf(
-            KeyDef("⇧", code = Keys.SHIFT),
-            KeyDef("Home", code = Keys.HOME),
-            KeyDef("▼", code = Keys.ARROW_DOWN, repeatable = true),
-            KeyDef("End", code = Keys.END),
-            KeyDef("⌫", code = Keys.DELETE, repeatable = true)
+    fun editPanel(c: android.content.Context): List<List<KeyDef>> {
+        fun act(code: Int, icon: Int, label: Int, repeat: Boolean = false) =
+            KeyDef(c.getString(label), code = code, icon = icon, repeatable = repeat)
+        fun arrow(code: Int) = KeyDef("", code = code, repeatable = true, role = Keys.ROLE_LETTER)
+        return listOf(
+            listOf(
+                act(Keys.SELECT_ALL, R.drawable.ic_key_select_all, R.string.ctl_all),
+                act(Keys.HOME, R.drawable.ic_key_home, R.string.ctl_home),
+                arrow(Keys.ARROW_UP),
+                act(Keys.END, R.drawable.ic_key_end, R.string.ctl_end),
+                act(Keys.COPY, R.drawable.ic_key_copy, R.string.ctl_copy)
+            ),
+            listOf(
+                act(Keys.SHIFT, R.drawable.ic_key_select, R.string.ctl_select),
+                arrow(Keys.ARROW_LEFT),
+                KeyDef("Tab", code = Keys.TAB, icon = R.drawable.ic_key_tab, role = Keys.ROLE_LETTER),
+                arrow(Keys.ARROW_RIGHT),
+                act(Keys.CUT, R.drawable.ic_key_cut, R.string.ctl_cut)
+            ),
+            listOf(
+                KeyDef("Esc", code = Keys.ESC),
+                act(Keys.FWD_DEL, R.drawable.ic_key_fwd_delete, R.string.ctl_fwd, true),
+                arrow(Keys.ARROW_DOWN),
+                KeyDef(c.getString(R.string.menu_clipboard), code = Keys.CLIPBOARD, icon = R.drawable.ic_key_clipboard),
+                act(Keys.PASTE, R.drawable.ic_key_paste, R.string.ctl_paste)
+            )
         )
-    )
+    }
 
-    /** Number pad — always standard Latin digits. */
+    /**
+     * Number pad — always standard Latin digits; a long press gives the
+     * language's own. The digits are letter keys, the signs around them
+     * function keys, so the pad reads at a glance in every theme.
+     */
     fun numPad(lang: Language, enterLabel: String = "↵"): List<List<KeyDef>> {
         val abc = if (lang.rtl) "اب‌ت" else "Abc"
-        val d = "0123456789".map { it.toString() }
+        fun d(n: Int): KeyDef {
+            val own = lang.digits[n].toString()
+            return if (own == n.toString()) k("$n") else k("$n", null, own)
+        }
+        fun op(s: String, vararg alt: String) =
+            KeyDef(s, null, alt.toList(), width = 0.82f, role = Keys.ROLE_FUNCTION)
         return listOf(
-            listOf(k(d[1]), k(d[2]), k(d[3]), k("÷", null, "/")),
-            listOf(k(d[4]), k(d[5]), k(d[6]), k("×", null, "*")),
-            listOf(k(d[7]), k(d[8]), k(d[9]), k("-", null, "_")),
-            listOf(k("+"), k(d[0]), k("."), k("=", null, "%")),
+            listOf(op("+", "±"), d(1), d(2), d(3), op("%", "‰", "٪")),
+            listOf(op("-", "_", "–"), d(4), d(5), d(6), op("=", "≠", "≈")),
+            listOf(op("×", "*"), d(7), d(8), d(9),
+                KeyDef("⌫", code = Keys.DELETE, repeatable = true, width = 0.82f)),
+            listOf(op("÷", "/"), KeyDef("*", null, listOf("("), role = Keys.ROLE_LETTER), d(0),
+                KeyDef("#", null, listOf(")"), role = Keys.ROLE_LETTER), op(".", "٫", "…")),
             listOf(
-                KeyDef(abc, code = Keys.ABC, width = 1.5f),
-                k(","), k(":"),
-                KeyDef("⌫", code = Keys.DELETE, repeatable = true),
-                KeyDef(enterLabel, null, listOf("\u21e7\u21b5"), code = Keys.ENTER, width = 1.5f, hint = "\u21e7\u21b5")
+                KeyDef(abc, code = Keys.ABC, width = 1.1f),
+                KeyDef(",", null, listOf("،", "٬"), width = 0.8f),
+                KeyDef("␣", code = Keys.SPACE, width = 1.6f),
+                KeyDef(":", null, listOf("/", ";"), width = 0.8f),
+                KeyDef(enterLabel, null, listOf("\u21e7\u21b5"), code = Keys.ENTER, width = 1.1f, hint = "\u21e7\u21b5")
             )
         )
     }

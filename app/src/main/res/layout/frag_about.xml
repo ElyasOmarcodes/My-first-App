@@ -55,7 +55,7 @@
                         android:scaleType="centerCrop"
                         android:src="@drawable/avatar_elyas"
                         android:padding="1.5dp"
-                        app:strokeColor="@color/m3_background"
+                        app:strokeColor="?android:attr/colorBackground"
                         app:strokeWidth="3dp"
                         app:shapeAppearanceOverlay="@style/Shape.Hk.Circle"
                         android:contentDescription="@string/dev_name" />

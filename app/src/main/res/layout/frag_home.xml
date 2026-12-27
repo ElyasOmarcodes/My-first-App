@@ -211,7 +211,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:minHeight="44dp"
-                        android:textColor="@color/grad_violet_a"
+                        android:textColor="?attr/hkGradA"
                         android:textSize="14sp"
                         android:textStyle="bold"
                         app:backgroundTint="@android:color/white"

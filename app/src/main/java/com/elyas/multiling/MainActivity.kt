@@ -7,7 +7,6 @@ import android.view.View
 import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import androidx.core.widget.NestedScrollView
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -19,7 +18,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
  * keeps its scroll position and state while you move between them, the way
  * native apps behave.
  */
-class MainActivity : AppCompatActivity() {
+class MainActivity : HkActivity() {
 
     companion object {
         const val TAB_HOME = "home"
@@ -32,10 +31,6 @@ class MainActivity : AppCompatActivity() {
             Intent(c, MainActivity::class.java)
                 .putExtra(EXTRA_TAB, tab)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    }
-
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(AppLocale.wrap(newBase))
     }
 
     private lateinit var bar: FloatingTabBar

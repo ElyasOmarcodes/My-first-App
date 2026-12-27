@@ -94,7 +94,7 @@ class AboutFragment : Fragment(R.layout.frag_about) {
             tint(card, tone)
             card.findViewById<ImageView>(R.id.plat_icon).apply {
                 setImageResource(icon)
-                imageTintList = ColorStateList.valueOf(Ui.color(c, tone.fg))
+                imageTintList = ColorStateList.valueOf(Ui.fg(c, tone))
             }
             card.findViewById<TextView>(R.id.plat_label).text = name
             val lp = card.layoutParams as LinearLayout.LayoutParams
@@ -142,9 +142,9 @@ class AboutFragment : Fragment(R.layout.frag_about) {
     /** Hue-washed card: a light tint of the tone with a matching outline. */
     private fun tint(card: MaterialCardView, tone: Ui.Tone) {
         val c = card.context
-        val fg = Ui.color(c, tone.fg)
-        val bg = Ui.color(c, tone.bg)
-        val surface = Ui.color(c, R.color.card)
+        val fg = Ui.fg(c, tone)
+        val bg = Ui.bg(c, tone)
+        val surface = Ui.attr(c, R.attr.hkCard)
         card.setCardBackgroundColor(ColorUtils.blendARGB(surface, bg, 0.55f))
         card.strokeColor = ColorUtils.setAlphaComponent(fg, 0x55)
     }
@@ -158,7 +158,7 @@ class AboutFragment : Fragment(R.layout.frag_about) {
         card.findViewById<TextView>(R.id.ct_title).setText(ct.title)
         card.findViewById<TextView>(R.id.ct_value).apply {
             text = ct.shown
-            setTextColor(Ui.color(c, ct.tone.fg))
+            setTextColor(Ui.fg(c, ct.tone))
         }
         card.setOnClickListener { open(ct.url) }
         card.setOnLongClickListener { copy(c, ct.copy); true }

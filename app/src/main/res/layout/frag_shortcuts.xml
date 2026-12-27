@@ -105,7 +105,7 @@
                             android:paddingEnd="12dp"
                             android:paddingBottom="3dp"
                             android:text="سلام"
-                            android:textColor="@color/grad_violet_a"
+                            android:textColor="?attr/hkGradA"
                             android:textSize="13.5sp"
                             android:textStyle="bold" />
                         <ImageView
@@ -177,7 +177,7 @@
                 app:boxCornerRadiusBottomStart="22dp"
                 app:boxCornerRadiusTopEnd="22dp"
                 app:boxCornerRadiusTopStart="22dp"
-                app:boxBackgroundColor="@color/card"
+                app:boxBackgroundColor="?attr/hkCard"
                 app:boxStrokeColor="?attr/colorPrimary"
                 app:endIconMode="clear_text"
                 app:hintEnabled="false"

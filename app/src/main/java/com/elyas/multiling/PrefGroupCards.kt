@@ -24,11 +24,11 @@ class PrefGroupCards(c: Context) : RecyclerView.ItemDecoration() {
 
     private val radius = Ui.dp(c, 26f).toFloat()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Ui.color(c, R.color.card)
+        color = Ui.attr(c, R.attr.hkCard)
         style = Paint.Style.FILL
     }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Ui.color(c, R.color.card_stroke)
+        color = Ui.attr(c, R.attr.hkCardStroke)
         style = Paint.Style.STROKE
         strokeWidth = Ui.dp(c, 1f).toFloat()
     }

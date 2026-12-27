@@ -143,7 +143,7 @@ class HomeFragment : Fragment(R.layout.frag_home) {
     /** A setup step: white with a check when done, glassy with its number when not. */
     private fun step(tv: TextView, n: Int, done: Boolean) {
         val c = tv.context
-        val violet = Ui.color(c, R.color.grad_violet_a)
+        val violet = Ui.attr(c, R.attr.hkGradA)
         androidx.core.view.ViewCompat.setBackgroundTintList(tv, android.content.res.ColorStateList.valueOf(
             if (done) android.graphics.Color.WHITE else 0x33FFFFFF))
         tv.setTextColor(if (done) violet else android.graphics.Color.WHITE)
@@ -228,12 +228,12 @@ class HomeFragment : Fragment(R.layout.frag_home) {
         // plate of the card colour so it reads as a separate chip
         (card as com.google.android.material.card.MaterialCardView).apply {
             setCardBackgroundColor(androidx.core.graphics.ColorUtils.blendARGB(
-                Ui.color(c, R.color.card), Ui.color(c, tone.bg), 0.7f))
-            strokeColor = androidx.core.graphics.ColorUtils.setAlphaComponent(Ui.color(c, tone.fg), 0x66)
+                Ui.attr(c, R.attr.hkCard), Ui.bg(c, tone), 0.7f))
+            strokeColor = androidx.core.graphics.ColorUtils.setAlphaComponent(Ui.fg(c, tone), 0x66)
         }
         androidx.core.view.ViewCompat.setBackgroundTintList(
-            box, android.content.res.ColorStateList.valueOf(Ui.color(c, R.color.card)))
-        iv.imageTintList = android.content.res.ColorStateList.valueOf(Ui.color(c, tone.fg))
+            box, android.content.res.ColorStateList.valueOf(Ui.attr(c, R.attr.hkCard)))
+        iv.imageTintList = android.content.res.ColorStateList.valueOf(Ui.fg(c, tone))
         card.findViewById<TextView>(R.id.quick_title).setText(title)
         card.findViewById<TextView>(R.id.quick_sub).setText(sub)
         card.setOnClickListener { onClick() }
@@ -307,7 +307,7 @@ class HomeFragment : Fragment(R.layout.frag_home) {
             else floatArrayOf(r, r, r, r, tail, tail, r, r)
         tv.background = android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Ui.color(c, R.color.grad_violet_a), Ui.color(c, R.color.grad_violet_b))
+            intArrayOf(Ui.attr(c, R.attr.hkGradA), Ui.attr(c, R.attr.hkGradB))
         ).apply { cornerRadii = radii }
         val lp = android.widget.LinearLayout.LayoutParams(
             android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,

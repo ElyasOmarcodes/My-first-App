@@ -1,0 +1,142 @@
+package com.elyas.multiling
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.preference.PreferenceManager
+import org.robolectric.RuntimeEnvironment
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * Draws the app's screens on the JVM. Run with -Pshots=<dir> to keep the
+ * pictures, and -PshotNames=a,b to draw only some of them.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
+class ScreensTest {
+    private val app: Context get() = RuntimeEnvironment.getApplication()
+    private val dir = System.getProperty("shots").orEmpty()
+    private val only = System.getProperty("shotNames").orEmpty().split(',').filter { it.isNotBlank() }
+    private fun wanted(n: String) = only.isEmpty() || only.any { n.startsWith(it) }
+
+    private fun prefs(vararg kv: Pair<String, Any>) {
+        val e = PreferenceManager.getDefaultSharedPreferences(app).edit().clear()
+        e.putString("app_lang", "ps").putBoolean("app_lang_chosen", true).putBoolean("intro_done", true)
+        for ((k, v) in kv) when (v) {
+            is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is String -> e.putString(k, v)
+        }
+        e.commit()
+        AppLook.apply(app)
+    }
+
+    private fun idle(ms: Long = 1200) =
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS)
+
+    private fun save(name: String, v: View) {
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(b))
+        if (dir.isNotEmpty()) {
+            File(dir).mkdirs()
+            File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    private fun <T : Activity> screen(name: String, c: Class<T>, i: android.content.Intent? = null, act: (T) -> Unit = {}) {
+        if (!wanted(name)) return
+        val ctl = if (i != null) Robolectric.buildActivity(c, i) else Robolectric.buildActivity(c)
+        val a = ctl.setup().get()
+        idle(); act(a); idle()
+        save(name, a.window.decorView)
+        ctl.pause().stop().destroy()
+    }
+
+    @Test fun main() {
+        prefs()
+        screen("main_home", MainActivity::class.java)
+        screen("main_settings", MainActivity::class.java, MainActivity.intent(app, MainActivity.TAB_SETTINGS))
+        screen("set_look", SettingsActivity::class.java, SettingsActivity.intent(app, "look"))
+    }
+
+    // ----------------------------------------------------------- keyboard
+    private class Kb(val ime: MultilingIME, val view: View, val text: android.widget.EditText)
+
+    private fun keyboard(): Kb {
+        val ime = Robolectric.buildService(MultilingIME::class.java).create().get()
+        val v = ime.onCreateInputView()
+        val et = android.widget.EditText(app)
+        val info = android.view.inputmethod.EditorInfo()
+        info.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val ic = object : android.view.inputmethod.BaseInputConnection(et, true) {}
+        org.robolectric.util.ReflectionHelpers.setField(android.inputmethodservice.InputMethodService::class.java, ime, "mStartedInputConnection", ic)
+        ime.onStartInput(info, false)
+        ime.onStartInputView(info, false)
+        return Kb(ime, v, et)
+    }
+
+    private fun place(k: Kb) {
+        val w = app.resources.displayMetrics.widthPixels
+        repeat(2) {
+            k.view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            k.view.layout(0, 0, k.view.measuredWidth, k.view.measuredHeight)
+            idle(400)
+        }
+    }
+
+    /** One keyboard, several pages: each step names a picture and a key. */
+    private fun kb(name: String, vararg steps: Pair<String, (Kb) -> Unit>, wait: Long = 0) {
+        val mine = steps.filter { wanted("${name}_${it.first}") }
+        if (mine.isEmpty()) return
+        val k = keyboard()
+        place(k)
+        for ((n, act) in mine) {
+            act(k)
+            if (wait > 0) Thread.sleep(wait)
+            idle(600); place(k)
+            save("${name}_$n", k.view)
+        }
+        k.ime.onDestroy()
+    }
+
+    private fun code(c: Int): (Kb) -> Unit = { it.ime.onSpecial(c) }
+
+    private fun clips() {
+        val s = ClipboardStore(app)
+        for (t in listOf("سبا سهار نهه بجې په دفتر کې سره وینو", "https://example.com/keyflux", "info@example.com",
+            "مننه! ستاسو پیغام مې ترلاسه کړ. ژر به درته ځواب درکړم، که کومه بله پوښتنه لرئ راته ولیکئ.",
+            "0700 123 456", "کابل، کندهار، هرات، ننګرهار", "Meeting at 10:30, room 4")) s.add(t)
+        s.togglePin(s.recent()[3])
+    }
+
+    private fun dynamicPrefs(vararg kv: Pair<String, Any>) {
+        prefs(*kv)
+        ThemePresets.apply(app, KbLook.DYNAMIC)
+        PreferenceManager.getDefaultSharedPreferences(app).edit().putString("theme", KbLook.DYNAMIC)
+            .putBoolean("preset_init", true).commit()
+    }
+
+    private fun pages(name: String) = kb(name,
+        "keys" to {}, "emoji" to code(Keys.EMOJI), "kaomoji" to code(Keys.KAOMOJI),
+        "clip" to code(Keys.CLIPBOARD), "num" to code(Keys.NUMPAD), "edit" to code(Keys.EDIT_PANEL), "sym" to code(Keys.SYM))
+
+    @Test fun dynDay() { dynamicPrefs(); clips(); pages("dyn_day") }
+
+    @Test @Config(qualifiers = "+night") fun dynNight() { dynamicPrefs("app_color" to "teal"); clips(); pages("dyn_night") }
+
+    @Test fun dynColours() {
+        for (c in AppColor.PRESETS) { dynamicPrefs("app_color" to c.id); kb("col_${c.id}", "keys" to {}) }
+    }
+
+    @Test fun classic() {
+        prefs(); ThemePresets.bootstrap(app); clips(); pages("classic")
+    }
+}

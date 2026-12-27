@@ -10,6 +10,7 @@
 
     <string-array name="theme_names">
         <item>مولتی‌لینگ (MultiLing) ✦</item>
+        <item>پویا (Dynamic) ✦</item>
         <item>مدرن (Modern) ✦</item>
         <item>سبز پرو (Green) ✦</item>
         <item>آبی پرو (Blue) ✦</item>
@@ -59,5 +60,28 @@
         <item>پیشنهاد نشود</item>
         <item>یک بار پیشنهاد شود</item>
         <item>همیشه پیشنهاد شود</item>
+    </string-array>
+
+    <string-array name="emoji_families">
+        <item>لبخند و احساسات</item>
+        <item>مردم و دست‌ها</item>
+        <item>حیوانات و طبیعت</item>
+        <item>خوراک و نوشیدنی</item>
+        <item>بازی و فعالیت</item>
+        <item>سفر و مکان‌ها</item>
+        <item>اشیا</item>
+        <item>نمادها</item>
+        <item>پرچم‌ها</item>
+    </string-array>
+
+    <string-array name="kaomoji_moods">
+        <item>خوشحال</item>
+        <item>عشق</item>
+        <item>غمگین</item>
+        <item>عصبانی</item>
+        <item>متعجب</item>
+        <item>حیوانات</item>
+        <item>ژست‌ها</item>
+        <item>دیگر</item>
     </string-array>
 </resources>

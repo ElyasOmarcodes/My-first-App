@@ -1,8 +1,9 @@
 package com.elyas.multiling
 
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.max
-import kotlin.math.min
 
 /**
  * The spatial half of a keyboard decoder.
@@ -24,8 +25,7 @@ import kotlin.math.min
  *    pressing, because the contact patch is centred under the fingertip while
  *    the user aims with what they can see above it.
  *
- * Costs are in the same units the edit-distance matcher uses, where 1.0 is
- * "one whole wrong character".
+ * Costs are -ln of a likelihood, so they add up with the language model's.
  */
 object SpatialModel {
 
@@ -48,40 +48,45 @@ object SpatialModel {
      */
     const val TOUCH_BIAS_Y = 0.22f
 
-    /** Beyond this many key-widths away a key is not a plausible slip. */
-    private const val MAX_RADIUS = 1.9f
-
-    /** Cost charged to the nearest alternative that is not the typed key. */
-    private const val MIN_SLIP_COST = 0.28f
+    /** How far touches scatter around the point aimed at, as a share of a
+     *  key's width and height. */
+    private const val SPREAD_X = 0.35f
+    private const val SPREAD_Y = 0.30f
+    /** The typed key always stays the likeliest reading of its own tap. */
+    private const val LEAST = 0.45f
 
     /**
-     * Characters this tap could have meant, cheapest first, including the
-     * character actually committed (at cost 0).
+     * The letters this tap could have meant, likeliest first, each with -ln
+     * of how much less likely it is than the key that was hit (0).
      *
-     * Distance is measured in key-widths so the model does not change
-     * meaning with screen density or a resized keyboard, and it is measured
-     * from the key EDGE rather than the centre — landing anywhere inside a
-     * key is equally intentional, and only the distance past the edge counts
-     * as a slip.
+     * Two things put a finger on the wrong key. It lands a little off, which
+     * the distance from the touch to each key's centre measures (a Gaussian,
+     * as in Gboard's spatial model); or it was aimed at the wrong neighbour
+     * altogether, which happens about as often in each of the eight
+     * directions, wherever the touch lies within the key.
      */
     fun alternativesFor(tap: Tap, keys: List<KeyBox>): List<Pair<Char, Float>> {
-        if (keys.isEmpty()) return listOf(tap.ch to 0f)
-        val out = ArrayList<Pair<Char, Float>>(8)
+        val hit = keys.firstOrNull { it.ch == tap.ch } ?: return listOf(tap.ch to 0f)
+        val out = ArrayList<Pair<Char, Float>>(12)
         out.add(tap.ch to 0f)
+        fun far(k: KeyBox): Float {
+            val dx = (tap.x - k.cx) / max(1e-3f, 2 * hit.hw) / SPREAD_X
+            val dy = (tap.y - k.cy) / max(1e-3f, 2 * hit.hh) / SPREAD_Y
+            return (dx * dx + dy * dy) / 2
+        }
+        val own = far(hit)
         for (k in keys) {
-            val ch = k.ch
-            if (ch == tap.ch) continue
-            // distance from the touch to this key's rectangle, in key-widths
-            val dx = max(0f, abs(tap.x - k.cx) - k.hw) / max(1f, k.hw)
-            val dy = max(0f, abs(tap.y - k.cy) - k.hh) / max(1f, k.hh)
-            val d = kotlin.math.sqrt(dx * dx + dy * dy)
-            if (d > MAX_RADIUS) continue
-            // a key the finger nearly touched is cheap; one two keys over is
-            // barely cheaper than any other character
-            val cost = MIN_SLIP_COST + (d / MAX_RADIUS) * (1f - MIN_SLIP_COST)
-            out.add(ch to min(1f, cost))
+            if (k === hit) continue
+            val gx = abs(k.cx - hit.cx) / (2 * hit.hw)
+            val gy = abs(k.cy - hit.cy) / (2 * hit.hh)
+            if (gx > 2.3f || gy > 1.4f) continue
+            // a neighbour touches the key hit, by a side or a corner
+            val aim = if (gx < 1.35f) 5.0f else 6.6f
+            val g = max(far(k) - own, 0f)
+            val cost = -ln(exp(-g) + exp(-aim))
+            if (cost < 6.8f) out.add(k.ch to max(LEAST, cost))
         }
         out.sortBy { it.second }
-        return if (out.size > 8) out.subList(0, 8) else out
+        return out
     }
 }
