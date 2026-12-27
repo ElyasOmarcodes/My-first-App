@@ -352,4 +352,11 @@
     <string name="ago_min">%1$s دقیقه پیش</string>
     <string name="ago_hour">%1$s ساعت پیش</string>
     <string name="ago_day">%1$s روز پیش</string>
+    <string name="cat_clip_history">تاریخچهٔ متن‌های کپی‌شده</string>
+    <string name="pref_clip_max">تعداد متن‌های نگه‌داری‌شده</string>
+    <string name="pref_clip_max_sum">وقتی این حد پر شود، قدیمی‌ترین متن‌ها خودبه‌خود پاک می‌شوند. متن‌های سنجاق‌شده همیشه می‌مانند.</string>
+    <string name="pref_clip_wipe">پاک کردن کلیپ‌بورد</string>
+    <string name="pref_clip_wipe_sum">همهٔ متن‌های کپی‌شده را پاک می‌کند؛ سنجاق‌شده‌ها می‌مانند</string>
+    <string name="clip_wipe_q">همهٔ متن‌های کپی‌شده پاک شود؟ سنجاق‌شده‌ها می‌مانند.</string>
+    <string name="screen_clip_sum">تعداد متن‌ها، پیشنهاد و پاک کردن</string>
 </resources>

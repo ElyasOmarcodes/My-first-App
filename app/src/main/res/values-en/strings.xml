@@ -352,4 +352,11 @@ Long-press a suggestion to delete it</string>
     <string name="ago_min">%1$s min ago</string>
     <string name="ago_hour">%1$s h ago</string>
     <string name="ago_day">%1$s d ago</string>
+    <string name="cat_clip_history">Clipboard history</string>
+    <string name="pref_clip_max">Clips to keep</string>
+    <string name="pref_clip_max_sum">When this many are saved, the oldest go first. Pinned clips always stay.</string>
+    <string name="pref_clip_wipe">Clear the clipboard</string>
+    <string name="pref_clip_wipe_sum">Removes every clip except the pinned ones</string>
+    <string name="clip_wipe_q">Remove all clips? Pinned ones stay.</string>
+    <string name="screen_clip_sum">How many clips to keep, suggestions, clearing</string>
 </resources>

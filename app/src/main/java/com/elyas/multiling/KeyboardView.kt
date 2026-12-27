@@ -369,6 +369,14 @@ class KeyboardView(context: Context) : View(context) {
         else -> Keys.ROLE_FUNCTION
     }
 
+    /** Which part of the look lies at a point: a Keys.ROLE_*, or 0 for the
+     *  background between the keys. */
+    fun roleAt(x: Float, y: Float): Int {
+        val k = placed.firstOrNull { it.rect.contains(x, y) } ?: return 0
+        return if (k.def.code == Keys.SPACE) (if (look.space === look.key) Keys.ROLE_LETTER else Keys.ROLE_FUNCTION)
+            else roleOf(k.def)
+    }
+
     override fun onDraw(canvas: Canvas) {
         val lk = look
         canvas.drawColor(lk.bg)

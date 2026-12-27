@@ -1130,13 +1130,15 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
 
     /** Control-panel bottom row: back to the letters, Undo/Redo (restore
      *  wrongly deleted text), space and enter. */
-    private fun buildEditBottomRow(): List<KeyDef> = listOf(
-        KeyDef(abcLabel(), code = Keys.ABC, role = Keys.ROLE_ACTION),
-        KeyDef(getString(R.string.ctl_undo), code = Keys.UNDO, icon = R.drawable.ic_key_undo),
-        KeyDef(getString(R.string.ctl_redo), code = Keys.REDO, icon = R.drawable.ic_key_redo),
-        KeyDef("", code = Keys.DELETE, repeatable = true),
-        KeyDef("↵", code = Keys.ENTER)
-    )
+    private fun buildEditBottomRow(): List<KeyDef> {
+        val symLabel = if (lang.digits[0] == '0') "?123" else "۱۲۳"
+        return listOf(
+            KeyDef(symLabel, code = Keys.SYM, width = 1.5f),
+            KeyDef(getString(R.string.ctl_undo), code = Keys.UNDO, width = 3f, icon = R.drawable.ic_key_undo),
+            KeyDef(getString(R.string.ctl_redo), code = Keys.REDO, width = 3f, icon = R.drawable.ic_key_redo),
+            KeyDef(enterLabel(), null, listOf(SHIFT_ENTER), code = Keys.ENTER, width = 1.5f, hint = SHIFT_ENTER)
+        )
+    }
 
     /** Back-to-letters label: ZWNJ keeps the Arabic letters unjoined. */
     private fun abcLabel(): String = if (lang.rtl) "اب‌ت" else "Abc"

@@ -37,6 +37,7 @@ class SettingsActivity : HkActivity() {
             "typing" -> R.string.pref_cat_typing
             "autotext" -> R.string.pref_cat_autotext
             "control" -> R.string.pref_cat_control
+            "clipboard" -> R.string.clip_title
             "feedback" -> R.string.pref_cat_feedback
             "backup" -> R.string.pref_cat_dict
             else -> R.string.settings_title
@@ -203,6 +204,7 @@ class SettingsActivity : HkActivity() {
                 "typing" -> R.xml.prefs_typing
                 "autotext" -> R.xml.prefs_autotext
                 "control" -> R.xml.prefs_control
+                "clipboard" -> R.xml.prefs_clipboard
                 "feedback" -> R.xml.prefs_feedback
                 "backup" -> R.xml.prefs_backup
                 else -> R.xml.prefs_look
@@ -215,6 +217,7 @@ class SettingsActivity : HkActivity() {
             if (screen == "col_keys") wireColorGroup("col_key", "col_key_grad_on")
             if (screen == "col_special") wireColorGroup("col_special", "col_special_grad_on")
             if (screen == "typing") wireTyping()
+            if (screen == "clipboard") wireClipboard()
             PrefIcons.apply(preferenceScreen)
         }
 
@@ -337,6 +340,21 @@ class SettingsActivity : HkActivity() {
         private fun wireTyping() {
             findPreference<Preference>("learned_words")?.setOnPreferenceClickListener {
                 showLearnedWords()
+                true
+            }
+        }
+
+        private fun wireClipboard() {
+            findPreference<Preference>("clip_wipe")?.setOnPreferenceClickListener {
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.pref_clip_wipe)
+                    .setMessage(R.string.clip_wipe_q)
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        ClipboardStore(requireContext()).clear()
+                        toast(getString(R.string.done))
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
                 true
             }
         }

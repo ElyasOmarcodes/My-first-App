@@ -27,31 +27,51 @@ object ThemePresets {
         "col_fn_text", "col_accent", "col_enter", "col_stroke", "stroke_w", "key_shadow", "dyn_tone"
     )
 
+    /** The colours among them. */
+    val COLOR_KEYS = VISUAL_KEYS.filter { it.startsWith("col_") }.toSet()
+
+    /** What a saved theme carries besides [VISUAL_KEYS]. */
+    val SAVED_TOO = setOf("theme", "key_font_vazir")
+
+    /** The values a bundled theme sets; a plain one sets only its name. */
+    fun read(c: Context, value: String): Map<String, Any> {
+        if (!isPreset(value)) return mapOf("theme" to value)
+        return try {
+            ThemeText.parse(c.assets.open("themes/${value.removePrefix("p_")}.txt").bufferedReader().readText()) + ("theme" to value)
+        } catch (_: Exception) {
+            mapOf("theme" to value)
+        }
+    }
+
+    /**
+     * Switch to a bundled theme. The ones with a file bring their sizes too;
+     * the plain ones only change colours.
+     */
+    fun choose(c: Context, value: String) {
+        val p = PreferenceManager.getDefaultSharedPreferences(c)
+        if (isPreset(value)) apply(c, value)
+        else {
+            val e = p.edit()
+            for (k in COLOR_KEYS) e.remove(k)
+            e.apply()
+        }
+        p.edit().putString("theme", value).remove(UserThemes.PREF).apply()
+    }
+
     fun isPreset(value: String?): Boolean = value != null && value.startsWith("p_")
 
     /** Apply assets/themes/<id>.txt into the default preferences. */
     fun apply(context: Context, value: String): Boolean {
-        val name = value.removePrefix("p_")
-        val text = try {
-            context.assets.open("themes/$name.txt").bufferedReader().readText()
-        } catch (_: Exception) {
-            return false
-        }
-        val p = PreferenceManager.getDefaultSharedPreferences(context)
-        val e = p.edit()
+        val m = read(context, value)
+        if (m.size < 2) return false
+        val e = PreferenceManager.getDefaultSharedPreferences(context).edit()
         for (k in VISUAL_KEYS) e.remove(k)
-        for (line in text.lineSequence()) {
-            val parts = line.split('\t')
-            if (parts.size != 3) continue
-            val (k, t, v) = parts
+        for ((k, v) in m) {
             if (k == "theme") continue // the picker keeps the preset id
-            try {
-                when (t) {
-                    "b" -> e.putBoolean(k, v.toBoolean())
-                    "i" -> e.putInt(k, v.toInt())
-                    "s" -> e.putString(k, v)
-                }
-            } catch (_: Exception) {
+            when (v) {
+                is Boolean -> e.putBoolean(k, v)
+                is Int -> e.putInt(k, v)
+                is String -> e.putString(k, v)
             }
         }
         e.apply()

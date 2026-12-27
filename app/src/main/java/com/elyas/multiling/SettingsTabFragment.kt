@@ -23,6 +23,7 @@ class SettingsTabFragment : Fragment(R.layout.frag_settings) {
             Area("langs", R.drawable.ic_m_globe, Ui.Tone.INDIGO, R.string.pref_cat_langs, R.string.screen_langs_sum),
             Area("typing", R.drawable.ic_m_spellcheck, Ui.Tone.GREEN, R.string.pref_cat_typing, R.string.screen_typing_sum),
             Area("autotext", R.drawable.ic_m_snippet, Ui.Tone.TEAL, R.string.pref_cat_autotext, R.string.screen_autotext_sum),
+            Area("clipboard", R.drawable.ic_m_paste, Ui.Tone.ROSE, R.string.clip_title, R.string.screen_clip_sum),
             Area("control", R.drawable.ic_m_arrows, Ui.Tone.AMBER, R.string.pref_cat_control, R.string.screen_control_sum),
             Area("feedback", R.drawable.ic_m_vibration, Ui.Tone.ORANGE, R.string.pref_cat_feedback, R.string.screen_feedback_sum)
         ),

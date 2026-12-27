@@ -254,34 +254,35 @@ object Layouts {
     }
 
     /**
-     * The control page: the arrows form a cross in the middle in the letter
-     * keys' look, and everything that acts on text surrounds them.
+     * The control page: Esc Paste ▲ Copy Del / Tab ◀ All ▶ Cut /
+     * Select Home ▼ End ⌫. People find these keys without looking, so their
+     * places never change; only how they are drawn does.
      */
     fun editPanel(c: android.content.Context): List<List<KeyDef>> {
-        fun act(code: Int, icon: Int, label: Int, repeat: Boolean = false) =
-            KeyDef(c.getString(label), code = code, icon = icon, repeatable = repeat)
+        fun act(code: Int, icon: Int, label: Int, repeat: Boolean = false, role: Int = 0) =
+            KeyDef(c.getString(label), code = code, icon = icon, repeatable = repeat, role = role)
         fun arrow(code: Int) = KeyDef("", code = code, repeatable = true, role = Keys.ROLE_LETTER)
         return listOf(
             listOf(
-                act(Keys.SELECT_ALL, R.drawable.ic_key_select_all, R.string.ctl_all),
-                act(Keys.HOME, R.drawable.ic_key_home, R.string.ctl_home),
+                KeyDef("Esc", code = Keys.ESC),
+                act(Keys.PASTE, R.drawable.ic_key_paste, R.string.ctl_paste),
                 arrow(Keys.ARROW_UP),
-                act(Keys.END, R.drawable.ic_key_end, R.string.ctl_end),
-                act(Keys.COPY, R.drawable.ic_key_copy, R.string.ctl_copy)
+                act(Keys.COPY, R.drawable.ic_key_copy, R.string.ctl_copy),
+                act(Keys.FWD_DEL, R.drawable.ic_key_fwd_delete, R.string.ctl_fwd, true)
             ),
             listOf(
-                act(Keys.SHIFT, R.drawable.ic_key_select, R.string.ctl_select),
+                KeyDef("Tab", code = Keys.TAB, icon = R.drawable.ic_key_tab),
                 arrow(Keys.ARROW_LEFT),
-                KeyDef("Tab", code = Keys.TAB, icon = R.drawable.ic_key_tab, role = Keys.ROLE_LETTER),
+                act(Keys.SELECT_ALL, R.drawable.ic_key_select_all, R.string.ctl_all, role = Keys.ROLE_LETTER),
                 arrow(Keys.ARROW_RIGHT),
                 act(Keys.CUT, R.drawable.ic_key_cut, R.string.ctl_cut)
             ),
             listOf(
-                KeyDef("Esc", code = Keys.ESC),
-                act(Keys.FWD_DEL, R.drawable.ic_key_fwd_delete, R.string.ctl_fwd, true),
+                act(Keys.SHIFT, R.drawable.ic_key_select, R.string.ctl_select),
+                act(Keys.HOME, R.drawable.ic_key_home, R.string.ctl_home),
                 arrow(Keys.ARROW_DOWN),
-                KeyDef(c.getString(R.string.menu_clipboard), code = Keys.CLIPBOARD, icon = R.drawable.ic_key_clipboard),
-                act(Keys.PASTE, R.drawable.ic_key_paste, R.string.ctl_paste)
+                act(Keys.END, R.drawable.ic_key_end, R.string.ctl_end),
+                KeyDef("⌫", code = Keys.DELETE, repeatable = true)
             )
         )
     }

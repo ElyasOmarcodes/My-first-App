@@ -12,4 +12,6 @@
     <attr name="hkToneBg" format="color" />
     <attr name="hkScrimMid" format="color" />
     <attr name="hkScrimClear" format="color" />
+    <!-- SliderPreference: distance between two stops -->
+    <attr name="step" format="integer" />
 </resources>

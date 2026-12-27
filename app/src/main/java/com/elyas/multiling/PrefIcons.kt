@@ -52,6 +52,8 @@ object PrefIcons {
         "autocaps" to (R.drawable.ic_m_title to Ui.Tone.PINK),
         "longpress" to (R.drawable.ic_m_touch to Ui.Tone.ORANGE),
         "clip_suggest" to (R.drawable.ic_m_paste to Ui.Tone.ROSE),
+        "clip_max" to (R.drawable.ic_m_list to Ui.Tone.VIOLET),
+        "clip_wipe" to (R.drawable.ic_m_sweep to Ui.Tone.ROSE),
         // languages
         "languages" to (R.drawable.ic_m_translate to Ui.Tone.BLUE),
         "space_swipe" to (R.drawable.ic_m_swap to Ui.Tone.TEAL),

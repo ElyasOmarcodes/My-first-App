@@ -351,4 +351,11 @@
     <string name="ago_min">%1$s دقیقې مخکې</string>
     <string name="ago_hour">%1$s ساعته مخکې</string>
     <string name="ago_day">%1$s ورځې مخکې</string>
+    <string name="cat_clip_history">د کاپي شویو متنونو تاریخچه</string>
+    <string name="pref_clip_max">د ساتل کېدونکو متنونو شمېر</string>
+    <string name="pref_clip_max_sum">کله چې دا حد ډک شي، تر ټولو زاړه متنونه پخپله پاکېږي. ټک شوي متنونه تل پاتې کېږي.</string>
+    <string name="pref_clip_wipe">د کلیپ بورډ پاکول</string>
+    <string name="pref_clip_wipe_sum">ټول کاپي شوي متنونه پاکوي، ټک شوي پکې پاتې کېږي</string>
+    <string name="clip_wipe_q">ټول کاپي شوي متنونه پاک شي؟ ټک شوي به پاتې شي.</string>
+    <string name="screen_clip_sum">د متنونو شمېر، وړاندیز او پاکول</string>
 </resources>

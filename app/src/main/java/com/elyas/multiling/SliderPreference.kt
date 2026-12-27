@@ -35,6 +35,7 @@ class SliderPreference(context: Context, attrs: AttributeSet?) : Preference(cont
 
     private val min: Int = attrs?.getAttributeIntValue(NS_APP, "min", 0) ?: 0
     private val max: Int = maxOf(min + 1, attrs?.getAttributeIntValue(NS_ANDROID, "max", 100) ?: 100)
+    private val step: Int = maxOf(1, attrs?.getAttributeIntValue(NS_APP, "step", 1) ?: 1)
     private var value: Int = min
     private var lastTick = 0L
 
@@ -63,8 +64,8 @@ class SliderPreference(context: Context, attrs: AttributeSet?) : Preference(cont
         slider.clearOnSliderTouchListeners()
         slider.valueFrom = min.toFloat()
         slider.valueTo = max.toFloat()
-        slider.stepSize = 1f
-        slider.value = value.toFloat()
+        slider.stepSize = step.toFloat()
+        slider.value = (min + Math.round((value - min) / step.toFloat()) * step).coerceIn(min, max).toFloat()
         slider.isEnabled = isEnabled
         slider.setLabelFormatter { label(it.toInt()) }
         pill?.text = label(value)
