@@ -96,7 +96,12 @@ class FillStrip(c: Context, private val onClose: () -> Unit) : LinearLayout(c) {
         close.background = KbChrome.ripple(null, lk.text, KbChrome.dp(context, 14f).toFloat())
         row.removeAllViews()
         val m = KbChrome.dp(context, 4f)
-        for (v in chips) row.addView(v, LayoutParams(-2, -2).apply { setMargins(m, 0, m, 0) })
+        for (v in chips) {
+            // Android has given each chip its size; measured afresh, the
+            // first would fill the row and push the others out of sight
+            val own = v.layoutParams
+            row.addView(v, LayoutParams(own?.width ?: -2, own?.height ?: -2).apply { setMargins(m, 0, m, 0) })
+        }
         scroll.scrollTo(0, 0)
         visibility = View.VISIBLE
         post { clip() }

@@ -239,9 +239,12 @@ class FeatureTest {
         assertTrue(androidx.autofill.inline.UiVersions.getVersions(s.style).isNotEmpty())
         PreferenceManager.getDefaultSharedPreferences(app).edit().putBoolean("autofill_bar", false).commit()
         assertNull(ime.onCreateInlineSuggestionsRequest(android.os.Bundle()))
-        val chip = TextView(app).apply { text = "ali" }
-        get<FillStrip>("fillStrip").show(listOf(chip), kv.look); layout()
-        assertEquals(View.VISIBLE, get<View>("fillStrip").visibility); assertTrue(chip.width > 0)
+        // like the views Android makes: their size is only in their layout params
+        val chips = List(2) { android.widget.FrameLayout(app).apply { layoutParams = android.view.ViewGroup.LayoutParams(400, 90) } }
+        get<FillStrip>("fillStrip").show(chips, kv.look); layout()
+        assertEquals(View.VISIBLE, get<View>("fillStrip").visibility)
+        assertEquals(listOf(400, 400), chips.map { it.width }); assertEquals(90, chips[0].height)
+        assertTrue("both in sight", chips[1].left in 400..500); assertTrue("centred", chips[0].top > 0)
         field(); assertEquals("gone in the next field", View.GONE, get<View>("fillStrip").visibility)
     }
 }

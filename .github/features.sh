@@ -33,7 +33,16 @@ fields() { # what the text fields hold
   adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
   echo "== $1"; adb shell cat /sdcard/u.xml | grep -oE 'text="[^"]*"[^>]*class="android.widget.EditText"' | cut -c1-400
 }
-restart() { adb shell am force-stop "$PKG"; adb shell ime set "$IME" >/dev/null; sleep 1; }
+# stopping the app makes Android fall back to its own keyboard, a little later
+use() { # use <keyboard>: until it really is the one in use
+  for i in $(seq 1 15); do
+    adb shell ime set "$1" >/dev/null 2>&1; sleep 1
+    [ "$(adb shell settings get secure default_input_method | tr -d '\r')" = "$1" ] && return
+  done
+  echo "!! could not switch to $1"
+}
+restart() { adb shell am force-stop "$PKG"; sleep 3; adb shell ime enable "$IME" >/dev/null; use "${1:-$IME}"; }
+inuse() { echo "($1 with $(adb shell settings get secure default_input_method))"; }
 
 restart
 open KeyboardTestActivity --ez login true;  shot f1_login_chips 7
@@ -42,15 +51,21 @@ adb shell input tap 420 1490;               shot f2_login_filled 2
 fields "after picking the first account"
 adb shell input tap 500 360;                shot f3_password_field 3
 
-W=$(printf 'word_%.0s' $(seq 1 150))
-restart
-open KeyboardTestActivity --es text "$W"; sleep 5
-for ms in 300 1500 3000 5000; do
-  adb shell input swipe 1040 1990 1040 1990 $ms; sleep 1
-  adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
-  echo "held ${ms} ms, words left: $(adb shell cat /sdcard/u.xml | grep -oE 'text="[^"]*"[^>]*class="android.widget.EditText"' | grep -o word | wc -l)"
+# held delete, ours and Google's, on the same text: 90 words of ten letters
+W=$(printf 'abcdefghij_%.0s' $(seq 1 90))
+GB=com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME
+for kb in "$IME" "$GB"; do
+  for ms in 1000 2000 3000 4000 6000; do
+    restart "$kb"
+    open KeyboardTestActivity --es text "$W"; sleep 5
+    adb shell input swipe 1035 2000 1035 2000 $ms; sleep 1
+    adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
+    left=$(adb shell cat /sdcard/u.xml | grep -oE '<node[^>]*EditText' | grep -oE ' text="[^"]*"' | head -1 | sed 's/^ text="//; s/"$//')
+    echo "held $ms ms: $((990 - ${#left})) of 990 characters gone ${kb##*.}"
+  done
+  inuse delete
+  shot "f4_after_delete_${kb##*.}" 1
 done
-shot f4_after_delete 1
 
 restart
 open KeyboardTestActivity; sleep 5
@@ -59,6 +74,7 @@ adb shell input tap 90 2170;                shot f6_back_to_letters 1.5
 adb shell input swipe 90 2170 90 2170 900;  shot f7_after_menu 1.5
 adb shell run-as "$PKG" sh -c "'sed -i \"s#</map>#<string name=\\\"one_hand\\\">right</string></map>#\" shared_prefs/${PKG}_preferences.xml'"
 restart
-open KeyboardTestActivity;                  shot f8_one_hand 6
+open KeyboardTestActivity;                  shot f8_one_hand 6; inuse one-hand
+adb shell run-as "$PKG" cat "shared_prefs/${PKG}_preferences.xml" | grep one_hand
 echo "== crashes:"; adb logcat -d -b crash | tail -40
 ls -la "$OUT"
