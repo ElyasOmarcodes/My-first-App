@@ -29,6 +29,20 @@ class KeyboardTestActivity : Activity() {
         et.setBackgroundColor(0xFFFFFFFF.toInt())
         root.addView(et, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        // CI: a text to delete, or a sign-in form
+        intent.getStringExtra("text")?.let { et.setText(it.replace('_', ' ')); et.setSelection(et.text.length) }
+        if (intent.getBooleanExtra("login", false)) {
+            et.hint = "E-mail"
+            et.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            et.setAutofillHints(android.view.View.AUTOFILL_HINT_USERNAME)
+            val pw = EditText(this)
+            pw.hint = "Password"
+            pw.setBackgroundColor(0xFFFFFFFF.toInt())
+            pw.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            pw.setAutofillHints(android.view.View.AUTOFILL_HINT_PASSWORD)
+            root.addView(pw, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { topMargin = 300 })
+        }
         setContentView(root)
         et.requestFocus()
     }

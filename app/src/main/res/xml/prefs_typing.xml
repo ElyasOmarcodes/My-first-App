@@ -16,6 +16,14 @@
             android:summary="@string/pref_bigrams_sum" android:defaultValue="true"
             android:dependency="suggestions" />
     </PreferenceCategory>
+    <PreferenceCategory android:title="@string/cat_mail">
+        <SwitchPreferenceCompat android:key="mail_suggest" android:title="@string/pref_mail"
+            android:summary="@string/pref_mail_sum" android:defaultValue="true" />
+        <Preference android:key="mail_saved" android:title="@string/pref_mail_saved"
+            android:summary="@string/pref_mail_saved_sum" android:dependency="mail_suggest" />
+        <SwitchPreferenceCompat android:key="autofill_bar" android:title="@string/pref_autofill"
+            android:summary="@string/pref_autofill_sum" android:defaultValue="true" />
+    </PreferenceCategory>
     <PreferenceCategory android:title="@string/cat_learning">
         <SwitchPreferenceCompat android:key="learn_words" android:title="@string/pref_learn_words"
             android:summary="@string/pref_learn_words_sum" android:defaultValue="true"

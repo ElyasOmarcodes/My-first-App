@@ -37,6 +37,13 @@ object PrefIcons {
         "clip_suggest" to (R.drawable.ic_m_paste to Ui.Tone.ROSE),
         "clip_max" to (R.drawable.ic_m_list to Ui.Tone.VIOLET),
         "clip_wipe" to (R.drawable.ic_m_sweep to Ui.Tone.ROSE),
+        "mail_suggest" to (R.drawable.ic_m_at to Ui.Tone.BLUE),
+        "mail_saved" to (R.drawable.ic_m_list to Ui.Tone.TEAL),
+        "autofill_bar" to (R.drawable.ic_m_shield to Ui.Tone.GREEN),
+        "one_hand" to (R.drawable.ic_m_phone to Ui.Tone.TEAL),
+        "one_hand_width" to (R.drawable.ic_m_swap to Ui.Tone.BLUE),
+        "speak_keys" to (R.drawable.ic_m_volume to Ui.Tone.ORANGE),
+        "screen_reader" to (R.drawable.ic_m_person to Ui.Tone.GREEN),
         // languages
         "languages" to (R.drawable.ic_m_translate to Ui.Tone.BLUE),
         "space_swipe" to (R.drawable.ic_m_swap to Ui.Tone.TEAL),

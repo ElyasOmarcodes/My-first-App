@@ -256,9 +256,10 @@ object Layouts {
     /**
      * The control page: Esc Paste ▲ Copy Del / Tab ◀ All ▶ Cut /
      * Select Home ▼ End ⌫. People find these keys without looking, so their
-     * places never change; only how they are drawn does.
+     * places never change; only how they are drawn does. In a language
+     * written from the right, a line begins at the right ([rtl]).
      */
-    fun editPanel(c: android.content.Context): List<List<KeyDef>> {
+    fun editPanel(c: android.content.Context, rtl: Boolean = false): List<List<KeyDef>> {
         fun act(code: Int, icon: Int, label: Int, repeat: Boolean = false, role: Int = 0) =
             KeyDef(c.getString(label), code = code, icon = icon, repeatable = repeat, role = role)
         fun arrow(code: Int) = KeyDef("", code = code, repeatable = true, role = Keys.ROLE_LETTER)
@@ -279,9 +280,9 @@ object Layouts {
             ),
             listOf(
                 act(Keys.SHIFT, R.drawable.ic_key_select, R.string.ctl_select),
-                act(Keys.HOME, R.drawable.ic_key_home, R.string.ctl_home),
+                act(Keys.HOME, KeyHelp.homeIcon(rtl), R.string.ctl_home),
                 arrow(Keys.ARROW_DOWN),
-                act(Keys.END, R.drawable.ic_key_end, R.string.ctl_end),
+                act(Keys.END, KeyHelp.endIcon(rtl), R.string.ctl_end),
                 KeyDef("⌫", code = Keys.DELETE, repeatable = true)
             )
         )
@@ -292,8 +293,7 @@ object Layouts {
      * language's own. The digits are letter keys, the signs around them
      * function keys, so the pad reads at a glance in every theme.
      */
-    fun numPad(lang: Language, enterLabel: String = "↵"): List<List<KeyDef>> {
-        val abc = if (lang.rtl) "اب‌ت" else "Abc"
+    fun numPad(lang: Language, back: KeyDef, enterLabel: String = "↵"): List<List<KeyDef>> {
         fun d(n: Int): KeyDef {
             val own = lang.digits[n].toString()
             return if (own == n.toString()) k("$n") else k("$n", null, own)
@@ -308,7 +308,7 @@ object Layouts {
             listOf(op("÷", "/"), KeyDef("*", null, listOf("("), role = Keys.ROLE_LETTER), d(0),
                 KeyDef("#", null, listOf(")"), role = Keys.ROLE_LETTER), op(".", "٫", "…")),
             listOf(
-                KeyDef(abc, code = Keys.ABC, width = 1.1f),
+                back.copy(width = 1.1f),
                 KeyDef(",", null, listOf("،", "٬"), width = 0.8f),
                 KeyDef("␣", code = Keys.SPACE, width = 1.6f),
                 KeyDef(":", null, listOf("/", ";"), width = 0.8f),

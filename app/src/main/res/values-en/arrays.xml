@@ -84,4 +84,42 @@
         <item>Gestures</item>
         <item>More</item>
     </string-array>
+
+    <string-array name="one_hand_names">
+        <item>Full width</item>
+        <item>Left hand</item>
+        <item>Right hand</item>
+    </string-array>
+
+    <string-array name="a11y_signs">
+        <item>".=period"</item>
+        <item>"۔=full stop"</item>
+        <item>",=comma"</item>
+        <item>"،=Arabic comma"</item>
+        <item>"؟=Arabic question mark"</item>
+        <item>"?=question mark"</item>
+        <item>"!=exclamation mark"</item>
+        <item>":=colon"</item>
+        <item>"؛=Arabic semicolon"</item>
+        <item>";=semicolon"</item>
+        <item>"@=at"</item>
+        <item>"#=hash"</item>
+        <item>"-=dash"</item>
+        <item>"_=underscore"</item>
+        <item>"/=slash"</item>
+        <item>"(=open bracket"</item>
+        <item>")=close bracket"</item>
+        <item>"+=plus"</item>
+        <item>"==equals"</item>
+        <item>"*=star"</item>
+        <item>"%=percent"</item>
+        <item>"&amp;=and"</item>
+        <item>"\"=quote"</item>
+        <item>"\'=apostrophe"</item>
+        <item>"ـ=tatweel"</item>
+        <item>"ء=hamza"</item>
+        <item>"zwnj=half space"</item>
+        <item>"date=date"</item>
+        <item>"time=time"</item>
+    </string-array>
 </resources>

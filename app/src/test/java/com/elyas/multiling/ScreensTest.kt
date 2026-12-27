@@ -191,6 +191,33 @@ class ScreensTest {
     @Test @Config(qualifiers = "+night") fun stripNight() { dynamicPrefs(); strips("strip_night") }
     @Test fun stripClassic() { prefs(); ThemePresets.bootstrap(app); strips("strip_classic") }
 
+    @Test fun newThings() {
+        if (!wanted("new_")) return
+        dynamicPrefs()
+        val st = EmailStore(app); for (m in listOf("ali.khan@example.com", "info@example.org", "sara22@gmail.com")) st.use(m, true)
+        java.util.concurrent.TimeUnit.MILLISECONDS.sleep(200)
+        kb("new", "edit_letters" to code(Keys.EDIT_PANEL),
+            "edit_sym" to { k -> k.ime.onSpecial(Keys.ABC); k.ime.onSpecial(Keys.SYM); k.ime.onSpecial(Keys.EDIT_PANEL) },
+            "clip_edit" to code(Keys.CLIPBOARD),
+            "right" to { k -> k.ime.onSpecial(Keys.ABC); k.ime.onSpecial(Keys.ABC); k.ime.onSpecial(Keys.ABC); k.ime.onSpecial(Keys.HAND_RIGHT) },
+            "left_mail" to { k -> k.ime.onSpecial(Keys.HAND_LEFT); for (c in "ali@") k.ime.onChar(c.toString()) },
+            "left_emoji" to code(Keys.EMOJI))
+        PreferenceManager.getDefaultSharedPreferences(app).edit().putString("one_hand", "off").commit()
+        kb("new_menu", "grid" to { k ->
+            k.ime.onSymLongPress()
+            val kv = org.robolectric.util.ReflectionHelpers.getField<KeyboardView>(k.ime, "keyboardView")
+            val pop = org.robolectric.util.ReflectionHelpers.getField<android.widget.PopupWindow>(kv, "gridPopup")
+            val v = pop.contentView
+            v.measure(View.MeasureSpec.makeMeasureSpec(pop.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(pop.height, View.MeasureSpec.EXACTLY))
+            v.layout(0, 0, pop.width, pop.height); save("new_menu", v)
+        })
+        for (n in listOf("typing", "control", "feedback")) screen("new_set_$n", SettingsActivity::class.java, SettingsActivity.intent(app, n)) { a ->
+            val l = a.findViewById<androidx.recyclerview.widget.RecyclerView>(androidx.preference.R.id.recycler_view)
+            l.layoutAnimation = null
+            for (i in 0 until l.childCount) l.getChildAt(i).clearAnimation()
+        }
+    }
+
     @Test fun dynColours() {
         for (c in AppColor.PRESETS) { dynamicPrefs("app_color" to c.id); kb("col_${c.id}", "keys" to {}) }
     }

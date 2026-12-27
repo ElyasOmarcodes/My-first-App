@@ -12,6 +12,8 @@ robolectric = "4.15.1"
 junit = "4.13.2"
 
 [libraries]
+androidx-customview = { group = "androidx.customview", name = "customview", version = "1.1.0" }
+androidx-autofill = { group = "androidx.autofill", name = "autofill", version = "1.1.0" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 androidx-preference = { group = "androidx.preference", name = "preference-ktx", version.ref = "preference" }

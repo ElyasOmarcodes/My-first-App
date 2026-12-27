@@ -36,6 +36,12 @@ open() {   # open <Activity> [am extras...]
   adb shell am start -W -n "$PKG/$NS.$act" "$@" >/dev/null 2>&1
 }
 
+# [features]: only the new things, on a real Android
+if git log -1 --format=%B | grep -q '\[features\]'; then
+  source .github/features.sh
+  exit 0
+fi
+
 # ---- first run: the language sheet, before any preference exists
 adb shell cmd uimode night no
 open IntroActivity

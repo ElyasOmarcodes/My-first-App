@@ -5,4 +5,5 @@
      on OEM settings screens that filter by the system language. -->
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:settingsActivity="com.elyas.multiling.SettingsActivity"
+    android:supportsInlineSuggestions="true"
     android:supportsSwitchingToNextInputMethod="true" />

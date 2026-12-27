@@ -72,7 +72,7 @@ object KbChrome {
     fun radius(c: Context, lk: KbLook): Float = dp(c, (lk.radiusDp + 6f).coerceIn(10f, 20f)).toFloat()
 
     /** A button painted like a function key. */
-    fun fnButton(c: Context, lk: KbLook, iconRes: Int, label: String?, click: () -> Unit): View {
+    fun fnButton(c: Context, lk: KbLook, iconRes: Int, label: String?, name: String? = label, click: () -> Unit): View {
         val r = dp(c, 14f).toFloat()
         val v: View = if (label != null) TextView(c).apply {
             text = label
@@ -88,19 +88,27 @@ object KbChrome {
             setPadding(p, p, p, p)
         }
         v.background = ripple(shape(lk.fn, r), lk.fnText, r)
+        v.contentDescription = name
         v.setOnClickListener { click() }
         return v
     }
 
-    /** Hold to repeat, as on the delete key itself. */
+    /** Hold to delete faster and faster, as on the delete key itself.
+     *  [action] is told how many words to take; 0 is one letter. */
     @SuppressLint("ClickableViewAccessibility")
-    fun repeatable(v: View, action: () -> Unit) {
+    fun deleting(v: View, action: (Int) -> Unit) {
+        var i = 0
         val again = object : Runnable {
-            override fun run() { action(); v.postDelayed(this, 55) }
+            override fun run() {
+                action(DeleteRamp.words(i))
+                v.postDelayed(this, DeleteRamp.pause(i++))
+            }
         }
+        // what a screen reader's double tap reaches
+        v.setOnClickListener { action(0) }
         v.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { v.isPressed = true; action(); v.postDelayed(again, 400) }
+                MotionEvent.ACTION_DOWN -> { v.isPressed = true; i = 0; action(0); v.postDelayed(again, DeleteRamp.START_MS) }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.isPressed = false; v.removeCallbacks(again) }
             }
             true
@@ -117,14 +125,14 @@ object KbChrome {
 }
 
 /**
- * The dock along the bottom of every page: back to the letters at one end,
+ * The dock along the bottom of every page: back to where one came from at one end,
  * delete at the other, and between them the pages themselves — one tap from
  * any page to any other.
  */
 @SuppressLint("ViewConstructor")
 class PageDock(
-    c: Context, private val lk: KbLook, abc: String, active: Int,
-    onCode: (Int) -> Unit, onDelete: () -> Unit
+    c: Context, private val lk: KbLook, back: KeyDef, backName: String, active: Int,
+    onCode: (Int) -> Unit, onDelete: (Int) -> Unit
 ) : LinearLayout(c) {
 
     init {
@@ -134,22 +142,26 @@ class PageDock(
         val d = { v: Float -> KbChrome.dp(c, v) }
         setPadding(d(6f), d(4f), d(6f), d(6f))
         val side = LayoutParams(d(56f), LayoutParams.MATCH_PARENT)
-        addView(KbChrome.fnButton(c, lk, 0, abc) { onCode(Keys.ABC) }, side)
+        addView(KbChrome.fnButton(c, lk, back.icon, back.label.ifEmpty { null }, backName) { onCode(Keys.ABC) }, side)
 
         val mid = LinearLayout(c)
         mid.gravity = Gravity.CENTER
         mid.background = KbChrome.flat(lk.card, d(16f).toFloat())
         val tabs = listOf(
-            Keys.EMOJI to R.drawable.ic_key_emoji, Keys.KAOMOJI to R.drawable.ic_key_kaomoji,
-            Keys.CLIPBOARD to R.drawable.ic_key_clipboard, Keys.NUMPAD to R.drawable.ic_key_numpad,
-            Keys.EDIT_PANEL to R.drawable.ic_key_control
+            Triple(Keys.EMOJI, R.drawable.ic_key_emoji, R.string.menu_emoji),
+            Triple(Keys.KAOMOJI, R.drawable.ic_key_kaomoji, R.string.menu_kaomoji),
+            Triple(Keys.CLIPBOARD, R.drawable.ic_key_clipboard, R.string.menu_clipboard),
+            Triple(Keys.NUMPAD, R.drawable.ic_key_numpad, R.string.menu_numbers),
+            Triple(Keys.EDIT_PANEL, R.drawable.ic_key_control, R.string.menu_control)
         )
-        for ((code, res) in tabs) {
+        for ((code, res, name) in tabs) {
             val on = code == active
             val iv = ImageView(c)
             iv.setImageDrawable(KbChrome.icon(c, res, if (on) lk.onAccent else lk.onCardDim))
             iv.scaleType = ImageView.ScaleType.CENTER_INSIDE
             iv.setPadding(d(6f), d(7f), d(6f), d(7f))
+            iv.contentDescription = c.getString(name)
+            iv.isSelected = on
             val r = d(12f).toFloat()
             iv.background = KbChrome.ripple(if (on) KbChrome.flat(lk.accent, r) else null, lk.onCard, r)
             if (!on) iv.setOnClickListener { onCode(code) }
@@ -157,8 +169,8 @@ class PageDock(
         }
         addView(mid, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(d(6f), 0, d(6f), 0) })
 
-        val del = KbChrome.fnButton(c, lk, R.drawable.ic_key_backspace, null) {}
-        KbChrome.repeatable(del, onDelete)
+        val del = KbChrome.fnButton(c, lk, R.drawable.ic_key_backspace, null, c.getString(R.string.a11y_delete)) {}
+        KbChrome.deleting(del, onDelete)
         addView(del, side)
     }
 }

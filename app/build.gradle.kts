@@ -13,8 +13,8 @@ android {
     applicationId = "com.elyasomar.keyflux"
     minSdk = 24
     targetSdk = 36
-    versionCode = 66
-    versionName = "1.4.2"
+    versionCode = 67
+    versionName = "1.5.0"
     // the app ships Pashto (default), Farsi and English; keep exactly those
     // locales so androidx's other translations are trimmed from the APK.
     // NOTE: every locale we ship MUST be listed here or its values-* folder
@@ -86,6 +86,10 @@ dependencies {
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.appcompat)
   implementation(libs.androidx.preference)
+  // names the keys for screen readers
+  implementation(libs.androidx.customview)
+  // how password-manager chips in the suggestion strip should look
+  implementation(libs.androidx.autofill)
   // Material 3 components: the native switches, sliders, segmented buttons,
   // bottom navigation and app bars that make the app feel like an app
   implementation(libs.material)

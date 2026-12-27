@@ -19,5 +19,13 @@
             android:exported="true"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
             android:windowSoftInputMode="stateAlwaysVisible|adjustNothing" />
+        <service android:name="com.elyas.multiling.TestFillService"
+            android:label="Test passwords" android:exported="true"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data android:name="android.autofill" android:resource="@xml/test_fill" />
+        </service>
     </application>
 </manifest>

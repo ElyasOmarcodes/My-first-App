@@ -38,6 +38,14 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         private const val LAND_KEY = "land_height_pct"
         private const val LAND_STANDARD = 100
 
+        /** How a word on the strip is set. */
+        private const val STYLE_NORMAL = 0
+        private const val STYLE_ACCENT = 1
+        private const val STYLE_TYPED = 2
+
+        /** Words by which a field's hint asks for an e-mail address. */
+        private val MAIL_HINT = Regex("e-?mail|ایمیل|ای میل|برېښنالیک|بريښناليک|برید الکترونی|بريد إلكتروني|البريد الإلكتروني", RegexOption.IGNORE_CASE)
+
         /** long-press token on the enter key: commit a real newline */
         private const val SHIFT_ENTER = "⇧↵"
 
@@ -84,6 +92,9 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     private var languages: List<Language> = Layouts.ALL
     private var langIndex = 0
     private var mode = Mode.LETTERS
+    /** The pages one came through to reach this one, the latest last; the
+     *  corner key of every page leads back along them. */
+    private val trail = ArrayList<Mode>()
     private var shift = 0 // 0 off, 1 once, 2 locked
     private var selectMode = false // edit panel: arrows extend the selection
     private var lastShiftTime = 0L
@@ -203,6 +214,227 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     private fun clipboardStore(): ClipboardStore =
         clipStore ?: ClipboardStore(this).also { clipStore = it }
 
+    // -------------------------------------------------------------- pages
+    private fun isPanel(m: Mode) = m == Mode.EMOJI || m == Mode.KAOMOJI || m == Mode.CLIPBOARD
+
+    /** Go to a page, remembering this one. The key of the page already open
+     *  closes it. */
+    private fun openPage(to: Mode) {
+        val from = if (mode == Mode.EMOJI_SEARCH) Mode.EMOJI else mode
+        if (to == from) {
+            if (mode == Mode.EMOJI_SEARCH) { mode = to; rebuildKeyboard() } else goBack()
+            return
+        }
+        val seen = trail.indexOf(to)
+        if (seen >= 0) while (trail.size > seen) trail.removeAt(trail.size - 1)
+        // emoji, kaomoji and clipboard are tabs of one place
+        else if (!(isPanel(from) && isPanel(to))) trail.add(from)
+        selectMode = false
+        mode = to
+        rebuildKeyboard()
+        updateSuggestions()
+    }
+
+    /** Back to the layout this page was opened from. */
+    private fun goBack() {
+        mode = trail.removeLastOrNull() ?: Mode.LETTERS
+        selectMode = false
+        rebuildKeyboard()
+        updateSuggestions()
+    }
+
+    private fun backTo(): Mode = when (mode) {
+        Mode.SYM1, Mode.SYM2 -> Mode.LETTERS
+        else -> trail.lastOrNull() ?: Mode.LETTERS
+    }
+
+    /** The corner key, wearing the sign of the layout it leads to. */
+    private fun backKey(width: Float = 1.5f): KeyDef = when (backTo()) {
+        Mode.SYM1 -> KeyDef(if (lang.digits[0] == '0') "?123" else "۱۲۳", code = Keys.ABC, width = width)
+        Mode.SYM2 -> KeyDef("=\\<", code = Keys.ABC, width = width)
+        Mode.NUMPAD -> KeyDef("", code = Keys.ABC, width = width, icon = R.drawable.ic_key_numpad)
+        Mode.EDIT -> KeyDef("", code = Keys.ABC, width = width, icon = R.drawable.ic_key_control)
+        Mode.EMOJI, Mode.EMOJI_SEARCH -> KeyDef("", code = Keys.ABC, width = width, icon = R.drawable.ic_key_emoji)
+        Mode.KAOMOJI -> KeyDef("", code = Keys.ABC, width = width, icon = R.drawable.ic_key_kaomoji)
+        Mode.CLIPBOARD -> KeyDef("", code = Keys.ABC, width = width, icon = R.drawable.ic_key_clipboard)
+        Mode.LETTERS -> KeyDef(abcLabel(), code = Keys.ABC, width = width)
+    }
+
+    // ------------------------------------------------------- key names, aloud
+    private fun pageName(m: Mode): String = getString(when (m) {
+        Mode.LETTERS -> R.string.a11y_letters
+        Mode.SYM1 -> R.string.a11y_symbols
+        Mode.SYM2 -> R.string.a11y_symbols2
+        Mode.EDIT -> R.string.menu_control
+        Mode.NUMPAD -> R.string.menu_numbers
+        Mode.EMOJI, Mode.EMOJI_SEARCH -> R.string.menu_emoji
+        Mode.KAOMOJI -> R.string.menu_kaomoji
+        Mode.CLIPBOARD -> R.string.menu_clipboard
+    })
+
+    private fun backName() = getString(R.string.a11y_back_to, pageName(backTo()))
+
+    private fun keyName(def: KeyDef, label: String): String = when (def.code) {
+        0 -> if (isPasswordField && !privateEar()) getString(R.string.a11y_dot) else KeyNames.char(this, label, lang.code)
+        Keys.SHIFT -> if (mode == Mode.EDIT) onOff(getString(R.string.ctl_select), selectMode)
+            else if (shift == 2) getString(R.string.a11y_caps) else onOff(getString(R.string.a11y_shift), shift > 0)
+        Keys.DELETE -> getString(R.string.a11y_delete)
+        Keys.SYM -> pageName(Mode.SYM1)
+        Keys.SYM2 -> pageName(Mode.SYM2)
+        Keys.ABC -> backName()
+        Keys.SPACE -> getString(R.string.a11y_space)
+        Keys.ENTER -> if (label == "↵") getString(R.string.a11y_enter) else label.removeSuffix(" ⇥")
+        Keys.ARROW_UP -> getString(R.string.a11y_up)
+        Keys.ARROW_DOWN -> getString(R.string.a11y_down)
+        Keys.ARROW_LEFT -> getString(R.string.a11y_left)
+        Keys.ARROW_RIGHT -> getString(R.string.a11y_right)
+        Keys.EMOJI -> getString(R.string.menu_emoji)
+        Keys.LANG_CYCLE -> getString(R.string.menu_langs)
+        else -> label
+    }
+
+    private fun onOff(name: String, on: Boolean) = if (on) "$name، ${getString(R.string.a11y_on)}" else name
+
+    /** Only the user hears: a password's letters may be read out. */
+    @Suppress("DEPRECATION")
+    private fun privateEar(): Boolean = try {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.isWiredHeadsetOn || am.isBluetoothA2dpOn
+    } catch (_: Exception) { false }
+
+    private fun screenReaderOn(): Boolean = try {
+        (getSystemService(Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled
+    } catch (_: Exception) { false }
+
+    /** The keyboard's own voice, when switched on in the settings. */
+    private var speaker: KeySpeaker? = null
+
+    private fun speakKey(text: String, letter: Boolean) {
+        val s = speaker ?: return
+        if (screenReaderOn()) return
+        if (letter && isPasswordField && !privateEar()) return
+        if (letter) s.say(KeyNames.char(this, text, lang.code), lang.code) else s.say(text, AppLocale.current(this))
+    }
+
+    private var toldPage = ""
+    /** Tell a screen reader which layout is up now. */
+    private fun announcePage() {
+        val now = if (mode == Mode.LETTERS) lang.nativeName else pageName(mode)
+        if (now == toldPage) return
+        toldPage = now
+        @Suppress("DEPRECATION")
+        if (screenReaderOn()) rootView?.announceForAccessibility(now)
+    }
+
+    // ------------------------------------------------------- e-mail addresses
+    private var mailStore: EmailStore? = null
+    private fun mails(): EmailStore = mailStore ?: EmailStore(this).also { mailStore = it }
+    private var mailOn = true
+    /** The field asks for an e-mail address. */
+    private var isMailField = false
+    /** Nothing written here may be remembered (password, private browsing). */
+    private var privateField = false
+    /** The run of address characters before the cursor. */
+    private val mail = StringBuilder()
+    /** Something of [mail] was typed here, not just found in the field. */
+    private var mailTyped = false
+
+    private fun setMail(t: String) { mail.setLength(0); mail.append(t) }
+
+    /** The run has ended: if it was an address, remember it. */
+    private fun endMail() {
+        if (mailTyped && mailOn && !privateField && '@' in mail) mails().use(mail.toString().trimEnd('.'))
+        mail.setLength(0)
+        mailTyped = false
+    }
+
+    private fun mailInput(text: String) {
+        if (text.isNotEmpty() && text.all { EmailText.isAddressChar(it) }) { mail.append(text); mailTyped = true }
+        else endMail()
+    }
+
+    private fun mailOffers(): List<String> {
+        if (!mailOn || privateField || mode == Mode.EMOJI_SEARCH) return emptyList()
+        val t = mail.toString()
+        val enough = isMailField || t.length >= 3 || '@' in t
+        return if (enough) mails().suggest(t) else emptyList()
+    }
+
+    private fun commitMail(address: String) {
+        val ic = currentInputConnection ?: return
+        val n = mail.length
+        if (n > 0) {
+            val before = try { ic.getTextBeforeCursor(n, 0)?.toString() } catch (_: Exception) { null }
+            if (before != mail.toString()) { syncBufferFromCursor(); return }
+            ic.deleteSurroundingText(n, 0)
+        }
+        ic.commitText(if (isMailField) address else "$address ", 1)
+        mails().use(address, sure = true)
+        setMail(if (isMailField) address else "")
+        mailTyped = false
+        pendingWords.clear()
+        wordBuffer.setLength(0)
+        wordTaps.clear()
+        wordTapAlts.clear()
+        feedback()
+        updateSuggestions()
+    }
+
+    // ------------------------------------------------- the password manager
+    private var fillStrip: FillStrip? = null
+    private var fillOn = true
+    private var fillGen = 0
+
+    private fun hideFill() {
+        fillGen++
+        if (fillStrip?.visibility != View.VISIBLE) return
+        fillStrip?.hide()
+        showStrip()
+    }
+
+    @android.annotation.TargetApi(30)
+    override fun onCreateInlineSuggestionsRequest(uiExtras: android.os.Bundle): android.view.inputmethod.InlineSuggestionsRequest? {
+        val p = PreferenceManager.getDefaultSharedPreferences(this)
+        if (!p.getBoolean(InlineFill.PREF, true)) return null
+        return try { InlineFill.request(this, keyboardView?.look ?: KbLook.from(this, p)) } catch (_: Exception) { null }
+    }
+
+    @android.annotation.TargetApi(30)
+    override fun onInlineSuggestionsResponse(response: android.view.inputmethod.InlineSuggestionsResponse): Boolean {
+        val all = response.inlineSuggestions
+        if (all.isEmpty() || !fillOn || fillStrip == null) { hideFill(); return all.isEmpty() }
+        val gen = ++fillGen
+        val chips = arrayOfNulls<View>(all.size)
+        var left = all.size
+        fun one() {
+            if (--left > 0 || gen != fillGen) return
+            val lk = keyboardView?.look ?: return
+            val ready = chips.filterNotNull()
+            if (ready.isEmpty()) { hideFill(); return }
+            fillStrip?.show(ready, lk)
+            showStrip()
+        }
+        val size = android.util.Size(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, KbChrome.dp(this, InlineFill.HEIGHT_DP))
+        for ((i, s) in all.withIndex()) try {
+            s.inflate(this, size, mainExecutor) { v: View? -> chips[i] = v; one() }
+        } catch (_: Exception) { one() }
+        return true
+    }
+
+    // ------------------------------------------------------- one-handed use
+    private var hand: OneHandFrame? = null
+
+    private fun setHand(where: String) {
+        PreferenceManager.getDefaultSharedPreferences(this).edit().putString(OneHandFrame.PREF, where).apply()
+        feedback()
+        applySettings()
+        rebuildKeyboard()
+        updateSuggestions()
+    }
+
+    /** The keyboard's width; the pages fit their columns to it. */
+    private fun boardWidth(): Int = resources.displayMetrics.widthPixels.let { hand?.boardWidth(it) ?: it }
+
     // ------------------------------------------------------------ lifecycle
     override fun attachBaseContext(newBase: android.content.Context) {
         // the keyboard's own labels follow the chosen app language too
@@ -289,6 +521,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     override fun onCreateInputView(): View {
         val kv = KeyboardView(this)
         kv.listener = this
+        kv.nameOf = ::keyName
         kv.calibration = calibration()
         keyboardView = kv
 
@@ -305,6 +538,10 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             )
         )
         suggestionScroll = scroll
+        // the icons are spread over the strip: again when its width changes
+        scroll.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ ->
+            if (r - l != or - ol && or - ol > 0) updateSuggestions()
+        }
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
@@ -324,6 +561,11 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+        val fill = FillStrip(this) { feedback(); hideFill() }
+        fillStrip = fill
+        stripFrame.addView(fill, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
         buildResizeOverlay(stripFrame, density)
         root.addView(
             stripFrame,
@@ -354,6 +596,10 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         )
         rootView = root
         kv.previewHost = root
+        val frame = OneHandFrame(this, root,
+            onFlip = { setHand(if (hand?.at == OneHandFrame.LEFT) OneHandFrame.RIGHT else OneHandFrame.LEFT) },
+            onFull = { setHand(OneHandFrame.OFF) })
+        hand = frame
         // re-measure the gap whenever the system insets change (rotation,
         // switching between gesture and 3-button navigation, etc.) or the
         // keyboard moves on screen
@@ -366,7 +612,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         rebuildKeyboard()
         applyWindowDirection()
         registerBackCallback()
-        return root
+        return frame
     }
 
     // ------------------------------------------------------- resize mode
@@ -651,6 +897,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
 
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
+        if (!restarting) hideFill()
         ownSels.clear()
         knownSel = info?.initialSelEnd?.takeIf { it >= 0 && it == info.initialSelStart } ?: -1
         // the back dispatcher is rebuilt with the input connection, so the
@@ -690,13 +937,20 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             variation == InputType.TYPE_TEXT_VARIATION_URI ||
             variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
+        privateField = isPasswordField || incognito || privateOpts.contains("disableLearning")
+        // many apps ask for an address in a plain text field and only say so
+        // in its hint
+        isMailField = cls == InputType.TYPE_CLASS_TEXT && !isPasswordField && (
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
+            info?.hintText?.let { it.length <= 60 && MAIL_HINT.containsMatchIn(it) } == true)
         // Samsung's rules: no learning in password, incognito, e-mail / URL
         // fields or where the app asks for none ...
-        noLearnField = isPasswordField || noSugg || incognito || webOrMail ||
+        noLearnField = isPasswordField || noSugg || incognito || webOrMail || isMailField ||
             (cls == InputType.TYPE_CLASS_TEXT && variation == InputType.TYPE_TEXT_VARIATION_FILTER) ||
             privateOpts.contains("disableLearning")
         // ... and no auto-replacement there, nor in names and addresses
-        noAutoReplaceField = isPasswordField || noSugg || webOrMail ||
+        noAutoReplaceField = isPasswordField || noSugg || webOrMail || isMailField ||
             (cls == InputType.TYPE_CLASS_TEXT && (
                 variation == InputType.TYPE_TEXT_VARIATION_PERSON_NAME ||
                 variation == InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS)) ||
@@ -707,20 +961,26 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         ctxWords.clear()
         lastWasDelete = false
         pendingWords.clear()
-        if (mode != Mode.EDIT) {
-            mode = when (cls) {
-                InputType.TYPE_CLASS_NUMBER,
-                InputType.TYPE_CLASS_PHONE,
-                InputType.TYPE_CLASS_DATETIME -> Mode.NUMPAD
-                else -> Mode.LETTERS
-            }
+        val base = when (cls) {
+            InputType.TYPE_CLASS_NUMBER,
+            InputType.TYPE_CLASS_PHONE,
+            InputType.TYPE_CLASS_DATETIME -> Mode.NUMPAD
+            else -> Mode.LETTERS
         }
+        if (mode != Mode.EDIT) { mode = base; trail.clear() }
+        else if (!restarting) { trail.clear(); if (base != Mode.LETTERS) trail.add(base) }
         shift = 0
         selectMode = false
         wordBuffer.setLength(0)
         wordTaps.clear()
         wordTapAlts.clear()
         lastWord = ""
+        mail.setLength(0)
+        mailTyped = false
+        if (isMailField && mailOn) {
+            val had = try { currentInputConnection?.getTextBeforeCursor(64, 0) } catch (_: Exception) { null }
+            if (had != null) setMail(EmailText.tokenAt(had))
+        }
         // pick up whatever was copied before the keyboard opened
         try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE)
@@ -742,6 +1002,9 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        endMail()
+        hideFill()
+        toldPage = ""
         settleAllWords(verify = true)
         // what survived is learned for good; the temporary model starts over
         val stores = wordStores.values.toList()
@@ -776,6 +1039,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             wordBuffer.setLength(0)
             wordTaps.clear()
             wordTapAlts.clear()
+            mail.setLength(0)
             updateSuggestions()
         } else {
             // re-derive the current word from around the cursor, so moving
@@ -814,6 +1078,14 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         while (start > 0 && Character.isLetter(before[start - 1])) start--
         val word = before.substring(start)
         contextFrom(before.subSequence(0, start))
+        // the cursor went elsewhere, or the app cleared the field: what was
+        // typed until then may have been a whole address
+        val run = EmailText.tokenAt(before)
+        if (run != mail.toString()) {
+            if (mailTyped && !lastWasDelete && !run.startsWith(mail) && !mail.startsWith(run)) endMail()
+            if (run.isEmpty()) { if (!lastWasDelete) endMail(); mailTyped = false }
+            setMail(run)
+        }
         if (word != wordBuffer.toString()) {
             wordBuffer.setLength(0)
             wordTaps.clear()
@@ -903,6 +1175,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
      */
     private fun hideKeyboardFromNavBar() {
         if (resizeMode) toggleResizeMode()
+        trail.clear()
         if (mode != Mode.LETTERS) {
             mode = Mode.LETTERS
             rebuildKeyboard()
@@ -1029,6 +1302,9 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         kv.look = KbLook.from(this, p)
         val landscape =
             isLandscapeNow()
+        // in landscape both hands hold the phone: the full width stays
+        val oneHand = if (landscape) OneHandFrame.OFF else p.getString(OneHandFrame.PREF, null) ?: OneHandFrame.OFF
+        hand?.set(oneHand, p.getInt(OneHandFrame.PREF_WIDTH, OneHandFrame.WIDTH), kv.look)
         baseKeyHeightDp = if (landscape) {
             // AOSP's rule (the keyboard Gboard grew from): in landscape the
             // key area takes 45-46% of the screen height. The landscape
@@ -1046,8 +1322,8 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         kv.spaceSwipeEnabled = p.getBoolean("space_swipe", true)
         // landscape splits automatically: thumbs reach both halves and the
         // middle of the screen stays visible
-        kv.splitMode = p.getBoolean("split_kb", false) ||
-            (landscape && p.getBoolean("split_landscape", true))
+        kv.splitMode = oneHand == OneHandFrame.OFF && (p.getBoolean("split_kb", false) ||
+            (landscape && p.getBoolean("split_landscape", true)))
         kv.longPressTimeout = (p.getString("longpress", "200") ?: "200").toLong()
         val density = resources.displayMetrics.density
         navGapAuto = p.getBoolean("nav_gap_auto", true)
@@ -1065,6 +1341,10 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         seedDictOn = p.getBoolean("seed_dict", true)
         bigramsOn = p.getBoolean("bigrams", true)
         autotextOn = p.getBoolean("autotext_on", true)
+        mailOn = p.getBoolean("mail_suggest", true)
+        fillOn = p.getBoolean(InlineFill.PREF, true)
+        if (!p.getBoolean("speak_keys", false)) { speaker?.close(); speaker = null }
+        else if (speaker == null) speaker = try { KeySpeaker(this) } catch (_: Exception) { null }
         autocorrectOn = p.getBoolean("autocorrect", true)
         doubleSpacePeriod = p.getBoolean("double_space", true)
         autoCapsOn = p.getBoolean("autocaps", true)
@@ -1080,6 +1360,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             wordStores.clear()
             preloadedLangs.clear()
             autoTexts.clear()
+            mailStore = null
         }
 
         val enabled = p.getStringSet("languages", null)
@@ -1128,12 +1409,11 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         }
     }
 
-    /** Control-panel bottom row: back to the letters, Undo/Redo (restore
-     *  wrongly deleted text), space and enter. */
+    /** Control-panel bottom row: back to where one came from, Undo/Redo
+     *  (restore wrongly deleted text) and enter. */
     private fun buildEditBottomRow(): List<KeyDef> {
-        val symLabel = if (lang.digits[0] == '0') "?123" else "۱۲۳"
         return listOf(
-            KeyDef(symLabel, code = Keys.SYM, width = 1.5f),
+            backKey(),
             KeyDef(getString(R.string.ctl_undo), code = Keys.UNDO, width = 3f, icon = R.drawable.ic_key_undo),
             KeyDef(getString(R.string.ctl_redo), code = Keys.REDO, width = 3f, icon = R.drawable.ic_key_redo),
             KeyDef(enterLabel(), null, listOf(SHIFT_ENTER), code = Keys.ENTER, width = 1.5f, hint = SHIFT_ENTER)
@@ -1191,10 +1471,10 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 if (arrowsOn) rows.add(arrowRow())
             }
             Mode.EDIT -> {
-                rows.addAll(Layouts.editPanel(this))
+                rows.addAll(Layouts.editPanel(this, lang.rtl))
                 rows.add(buildEditBottomRow())
             }
-            Mode.NUMPAD -> rows.addAll(Layouts.numPad(lang, enterLabel()))
+            Mode.NUMPAD -> rows.addAll(Layouts.numPad(lang, backKey(), enterLabel()))
             Mode.EMOJI -> {}
             Mode.KAOMOJI -> {}
             Mode.CLIPBOARD -> {}
@@ -1237,11 +1517,12 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
 
     private fun showStrip() {
         val page = mode == Mode.EMOJI || mode == Mode.KAOMOJI || mode == Mode.CLIPBOARD
-        stripFrame?.visibility = if (resizeMode || (suggestionBarOn && !page)) View.VISIBLE else View.GONE
+        stripFrame?.visibility = if (resizeMode || (!page && (suggestionBarOn || fillStrip?.visibility == View.VISIBLE))) View.VISIBLE else View.GONE
     }
 
     private fun rebuildKeyboard() {
         val kv = keyboardView ?: return
+        announcePage()
         if (mode == Mode.EMOJI) {
             showEmojiPanel()
             return
@@ -1304,9 +1585,12 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         KbChrome.enter(page)
     }
 
-    private fun dock(active: Int, lk: KbLook): View = PageDock(this, lk, abcLabel(), active,
+    private fun dock(active: Int, lk: KbLook): View = PageDock(this, lk, backKey(), backName(), active,
         onCode = { onSpecial(it) },
-        onDelete = { soundKind = SOUND_DELETE; feedback(); sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) })
+        onDelete = { words ->
+            if (words > 0) onDeleteWords(words)
+            else { soundKind = SOUND_DELETE; feedback(); sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
+        })
 
     private fun showClipboardPanel() {
         val lk = keyboardView?.look ?: return
@@ -1314,9 +1598,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             onPaste = { t ->
                 currentInputConnection?.commitText(t, 1)
                 feedback()
-                mode = Mode.LETTERS
-                rebuildKeyboard()
-                updateSuggestions()
+                goBack()
             },
             onTap = { feedback() },
             onSettings = { openSettings("clipboard") }))
@@ -1324,7 +1606,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
 
     private fun showEmojiPanel() {
         val lk = keyboardView?.look ?: return
-        val w = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+        val w = boardWidth() / resources.displayMetrics.density
         showPage(GlyphPage(this, lk,
             categories = EmojiData.categories(this),
             titles = resources.getStringArray(R.array.emoji_families).toList(),
@@ -1344,7 +1626,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
 
     private fun showKaomojiPanel() {
         val lk = keyboardView?.look ?: return
-        val w = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+        val w = boardWidth() / resources.displayMetrics.density
         showPage(GlyphPage(this, lk,
             categories = KaomojiData.CATEGORIES,
             titles = resources.getStringArray(R.array.kaomoji_moods).toList(),
@@ -1391,6 +1673,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             ).format(java.util.Date())
             else -> rawText
         }
+        speakKey(rawText, letter = true)
         val ic = currentInputConnection ?: return
 
         val isLetter = text.length == 1 &&
@@ -1398,6 +1681,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         if (isLetter) {
             ic.commitText(text, 1)
             wordBuffer.append(text)
+            mailInput(text)
             if (knownSel >= 0) {
                 knownSel += text.length
                 ownSels.addLast(knownSel)
@@ -1440,7 +1724,13 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
     private fun handleSeparator(sep: String, commitSep: Boolean = true, newline: Boolean = false) {
         val ic = currentInputConnection
         val word = wordBuffer.toString()
-        val trigger = newline || sep in AUTO_TRIGGERS
+        // the pieces of an address are not words: neither the one ending
+        // here nor, when the @ comes, those before it
+        val inMail = sep == "@" || '@' in mail
+        val knownMail = mailOn && !privateField && mail.length >= 3 && mails().begins(mail.toString())
+        if (sep == "@") pendingWords.removeAll { it.word in mail }
+        mailInput(sep)
+        val trigger = (newline || sep in AUTO_TRIGGERS) && !inMail && !(knownMail && sep == ".")
         val taps = ArrayList(tapAlternatives())
         val touches = if (wordTaps.size == word.length) ArrayList(wordTaps) else null
         val reading = if (word.isNotEmpty() && ic != null && !isPasswordField) readingOf(word, taps) else null
@@ -1461,7 +1751,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 revertOriginal = word
                 revertCorrected = replacement
             }
-            if (committed.length >= 2) {
+            if (committed.length >= 2 && !inMail) {
                 if (committed != word) {
                     queueLearn(committed, WordStore.Signal.USED, false)
                 } else {
@@ -1483,7 +1773,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 }
             }
             lastWord = committed
-            pushContext(committed)
+            if (!inMail) pushContext(committed)
             // a word was just finished: the strip may guess the next one
             if (!newline) predictNext = true
         }
@@ -1575,7 +1865,48 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         if (typed.isNotEmpty() && typed[0].isUpperCase() && w.isNotEmpty() && w[0].isLowerCase())
             w.replaceFirstChar { it.titlecase() } else w
 
+    private var lastDeleteTick = 0L
+
+    /** Delete is held: whole words go now. */
+    override fun onDeleteWords(count: Int) {
+        if (mode == Mode.EMOJI_SEARCH) { onSpecial(Keys.DELETE); return }
+        val ic = currentInputConnection ?: return
+        val before = try { ic.getTextBeforeCursor(96 * count, 0) } catch (_: Exception) { null }
+        if (before == null) { onSpecial(Keys.DELETE); return }
+        if (before.isEmpty()) return
+        lastWasDelete = true
+        predictNext = false
+        revertOriginal = null
+        revertCorrected = null
+        wordBuffer.setLength(0)
+        wordTaps.clear()
+        wordTapAlts.clear()
+        mail.setLength(0)
+        ownSels.clear()
+        knownSel = -1
+        ic.deleteSurroundingText(DeleteRamp.length(before, count), 0)
+        // at full speed one click runs into the next
+        val now = SystemClock.uptimeMillis()
+        if (now - lastDeleteTick >= 100) { lastDeleteTick = now; soundKind = SOUND_DELETE; feedback() }
+        updateSuggestions()
+    }
+
+    private var spokeCode = 0
+    private var spokeAt = 0L
+
+    /** The keyboard's own voice names a function key, once while it repeats. */
+    private fun speakSpecial(code: Int) {
+        if (speaker == null) return
+        val now = SystemClock.uptimeMillis()
+        val again = code == spokeCode && now - spokeAt < 450
+        spokeCode = code; spokeAt = now
+        if (again) return
+        val def = currentRows().asSequence().flatten().firstOrNull { it.code == code } ?: return
+        speakKey(keyName(def, def.label), letter = false)
+    }
+
     override fun onSpecial(code: Int) {
+        speakSpecial(code)
         val ic = currentInputConnection
         soundKind = if (code == Keys.DELETE) SOUND_DELETE else SOUND_MODIFIER
         if (mode == Mode.EMOJI_SEARCH) {
@@ -1641,6 +1972,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 if (tryRevertAutocorrect()) return
                 if (wordBuffer.isEmpty()) cancelPendingAtCursor()
                 if (wordBuffer.isNotEmpty()) wordBuffer.setLength(wordBuffer.length - 1)
+                if (mail.isNotEmpty()) mail.setLength(mail.length - 1)
                 if (wordTaps.size > wordBuffer.length) {
                     wordTaps.subList(wordBuffer.length, wordTaps.size).clear()
                 }
@@ -1650,14 +1982,12 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
                 updateSuggestions()
             }
-            Keys.SYM -> { feedback(); mode = Mode.SYM1; shift = 0; rebuildKeyboard() }
+            Keys.SYM -> { feedback(); trail.clear(); mode = Mode.SYM1; shift = 0; rebuildKeyboard() }
             Keys.SYM2 -> { feedback(); mode = Mode.SYM2; rebuildKeyboard() }
             Keys.ABC -> {
                 feedback()
-                mode = Mode.LETTERS
-                selectMode = false
-                rebuildKeyboard()
-                updateSuggestions()
+                if (mode == Mode.SYM1 || mode == Mode.SYM2) trail.clear()
+                goBack()
             }
             Keys.ENTER -> {
                 feedback()
@@ -1708,10 +2038,10 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             Keys.ARROW_LEFT -> { feedback(); sendArrow(KeyEvent.KEYCODE_DPAD_LEFT) }
             Keys.ARROW_RIGHT -> { feedback(); sendArrow(KeyEvent.KEYCODE_DPAD_RIGHT) }
 
-            Keys.EDIT_PANEL -> { feedback(); mode = Mode.EDIT; rebuildKeyboard() }
-            Keys.NUMPAD -> { feedback(); mode = Mode.NUMPAD; rebuildKeyboard() }
-            Keys.EMOJI -> { feedback(); mode = Mode.EMOJI; rebuildKeyboard() }
-            Keys.CLIPBOARD -> { feedback(); mode = Mode.CLIPBOARD; rebuildKeyboard() }
+            Keys.EDIT_PANEL -> { feedback(); openPage(Mode.EDIT) }
+            Keys.NUMPAD -> { feedback(); openPage(Mode.NUMPAD) }
+            Keys.EMOJI -> { feedback(); openPage(Mode.EMOJI) }
+            Keys.CLIPBOARD -> { feedback(); openPage(Mode.CLIPBOARD) }
             // the menu's languages entry opens the settings page where the
             // ACTIVE languages are enabled/disabled (switching the current
             // language stays on the space bar: swipe or long-press)
@@ -1743,7 +2073,11 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 sendCtrlKey(KeyEvent.KEYCODE_Z, withShift = true)
                 updateSuggestions()
             }
-            Keys.KAOMOJI -> { feedback(); mode = Mode.KAOMOJI; rebuildKeyboard() }
+            Keys.KAOMOJI -> { feedback(); openPage(Mode.KAOMOJI) }
+            Keys.HAND_LEFT, Keys.HAND_RIGHT -> {
+                val to = if (code == Keys.HAND_LEFT) OneHandFrame.LEFT else OneHandFrame.RIGHT
+                setHand(if (hand?.at == to) OneHandFrame.OFF else to)
+            }
             Keys.RESIZE -> { feedback(); toggleResizeMode() }
             Keys.HIDE -> { feedback(); hideKeyboardFromNavBar() }
             Keys.LANG_CYCLE -> switchLanguage(1)
@@ -1753,7 +2087,9 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                     .getDefaultSharedPreferences(this)
                 val v = !p.getBoolean("split_kb", false)
                 p.edit().putBoolean("split_kb", v).apply()
-                keyboardView?.splitMode = v
+                // two halves need the whole width
+                if (v) p.edit().putString(OneHandFrame.PREF, OneHandFrame.OFF).apply()
+                applySettings()
                 rebuildKeyboard()
             }
         }
@@ -2081,6 +2417,9 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         Keys.HIDE -> R.drawable.ic_key_arrow_down
         Keys.SETTINGS -> R.drawable.ic_key_settings
         Keys.SPLIT -> R.drawable.ic_key_split
+        Keys.HAND_LEFT -> R.drawable.ic_key_hand_left
+        Keys.HAND_RIGHT -> R.drawable.ic_key_hand_right
+        Keys.RESIZE -> R.drawable.ic_key_resize
         else -> 0
     }
 
@@ -2089,7 +2428,13 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         val kv = keyboardView ?: return
         val p = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
         val splitOn = p.getBoolean("split_kb", false)
-        val items = Layouts.menuItems(this) +
+        fun mark(on: Boolean) = if (on) " ✓" else ""
+        // a row of its own on top; the nine below stay where they were
+        val sizes = if (isLandscapeNow()) emptyList() else listOf(
+            (getString(R.string.menu_hand_left) + mark(hand?.at == OneHandFrame.LEFT)) to Keys.HAND_LEFT,
+            getString(R.string.menu_size) to Keys.RESIZE,
+            (getString(R.string.menu_hand_right) + mark(hand?.at == OneHandFrame.RIGHT)) to Keys.HAND_RIGHT)
+        val items = sizes + Layouts.menuItems(this) +
             ((getString(R.string.menu_split) + (if (splitOn) " ✓" else "")) to Keys.SPLIT)
         kv.showGridMenu(
             items.map { it.first },
@@ -2107,7 +2452,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         langIndex = (langIndex + delta + languages.size) % languages.size
         // switching language while searching emoji keeps you in the search —
         // that is the whole point of being able to switch there
-        if (mode != Mode.EMOJI_SEARCH) mode = Mode.LETTERS
+        if (mode != Mode.EMOJI_SEARCH) { mode = Mode.LETTERS; trail.clear() }
         shift = 0
         wordBuffer.setLength(0)
         wordTaps.clear()
@@ -2125,6 +2470,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         kv.showGridMenu(languages.map { it.nativeName }, initial = langIndex, cols = 1) { which ->
             langIndex = which
             mode = Mode.LETTERS
+            trail.clear()
             shift = 0
             wordBuffer.setLength(0)
             wordTaps.clear()
@@ -2202,7 +2548,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         header.orientation = LinearLayout.HORIZONTAL
         header.gravity = android.view.Gravity.CENTER_VERTICAL
         header.setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
-        header.addView(KbChrome.fnButton(this, lk, R.drawable.ic_key_back, null) {
+        header.addView(KbChrome.fnButton(this, lk, R.drawable.ic_key_back, null, getString(R.string.a11y_back_to, pageName(Mode.EMOJI))) {
             feedback()
             emojiQuery.setLength(0)
             mode = Mode.EMOJI
@@ -2379,6 +2725,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         val style: Int,
         val isClip: Boolean = false,
         val isAutoText: Boolean = false,
+        val isMail: Boolean = false,
         /** How well it fits what was typed, 0…1; see [SuggTint]. */
         val match: Float = 0f
     )
@@ -2422,7 +2769,17 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             bestFor = null
             bestReading = null
             bar.removeAllViews()
-            if (mode != Mode.EMOJI_SEARCH) keyboardView?.let { showActionRow(bar, it) }
+            val offers = mailOffers()
+            if (offers.isNotEmpty()) showItems(offers.mapIndexed(::mailItem))
+            else if (mode != Mode.EMOJI_SEARCH) keyboardView?.let { showActionRow(bar, it) }
+            return
+        }
+        val offers = mailOffers()
+        if (offers.isNotEmpty() && (isMailField || '@' in mail)) {
+            // an address is being written: words have no place here
+            bestFor = null
+            bestReading = null
+            showItems(offers.mapIndexed(::mailItem))
             return
         }
         val prefix = wordBuffer.toString()
@@ -2445,7 +2802,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             } catch (_: Exception) { return@post }
             suggHandler.post {
                 if (gen != suggGen) return@post
-                try { showSuggestions(prefix, clip, autos, r) } catch (_: Exception) {}
+                try { showSuggestions(prefix, clip, autos, r, offers) } catch (_: Exception) {}
             }
         }
     }
@@ -2456,19 +2813,20 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         bar.minimumWidth = suggestionScroll?.width ?: 0
         bar.gravity = android.view.Gravity.CENTER
         val actions = listOf(
-            R.drawable.ic_key_settings to Keys.SETTINGS,
-            R.drawable.ic_key_control to Keys.EDIT_PANEL,
-            R.drawable.ic_key_clipboard to Keys.CLIPBOARD,
-            R.drawable.ic_key_numpad to Keys.NUMPAD,
-            R.drawable.ic_key_emoji to Keys.EMOJI,
-            R.drawable.ic_key_resize to Keys.RESIZE
+            Triple(R.drawable.ic_key_settings, Keys.SETTINGS, R.string.menu_settings),
+            Triple(R.drawable.ic_key_control, Keys.EDIT_PANEL, R.string.menu_control),
+            Triple(R.drawable.ic_key_clipboard, Keys.CLIPBOARD, R.string.menu_clipboard),
+            Triple(R.drawable.ic_key_numpad, Keys.NUMPAD, R.string.menu_numbers),
+            Triple(R.drawable.ic_key_emoji, Keys.EMOJI, R.string.menu_emoji),
+            Triple(R.drawable.ic_key_resize, Keys.RESIZE, R.string.menu_size)
         )
         // spread the actions evenly over the whole strip width
         val stripW = (suggestionScroll?.width ?: 0).let {
-            if (it > 0) it else resources.displayMetrics.widthPixels
+            if (it > 0) it else boardWidth()
         }
-        for ((iconRes, code) in actions) {
+        for ((iconRes, code, name) in actions) {
             val iv = android.widget.ImageView(this)
+            iv.contentDescription = getString(name)
             // the resize icon turns accent-blue while resize mode is on
             val active = (code == Keys.RESIZE && resizeMode) ||
                 (code == Keys.EDIT_PANEL && mode == Mode.EDIT) ||
@@ -2527,19 +2885,13 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         }
     }
 
-    private fun showSuggestions(prefix: String, clip: String?, autos: List<String>, r: DictResult) {
-        val bar = suggestionBar ?: return
-        val kv = keyboardView ?: return
-        bar.removeAllViews()
+    private fun showSuggestions(prefix: String, clip: String?, autos: List<String>, r: DictResult, offers: List<String>) {
         bestFor = prefix
         bestReading = r.reading
         val reading = r.reading
         // what space will put in the word's place, if anything
         val target = reading?.target?.takeIf { replaceAllowed(prefix) }
         val items = ArrayList<SuggItem>()
-        val STYLE_NORMAL = 0
-        val STYLE_ACCENT = 1
-        val STYLE_TYPED = 2
         val best = reading?.cands?.firstOrNull()?.score ?: 0f
 
         if (prefix.isEmpty()) {
@@ -2565,11 +2917,21 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
             }
         }
 
+        offers.forEachIndexed { i, a -> items.add(mailItem(i, a)) }
+        showItems(items)
+    }
+
+    private fun mailItem(i: Int, address: String) = SuggItem(address, 0, isMail = true, match = SuggTint.ranked(i))
+
+    private fun showItems(items: List<SuggItem>) {
+        val bar = suggestionBar ?: return
+        val kv = keyboardView ?: return
+        bar.removeAllViews()
         val density = resources.displayMetrics.density
 
         // an empty strip becomes a quick-action row: settings, control,
         // clipboard, numpad, emoji
-        if (items.isEmpty() && prefix.isEmpty()) {
+        if (items.isEmpty() && wordBuffer.isEmpty()) {
             showActionRow(bar, kv)
             return
         }
@@ -2608,10 +2970,12 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 tv.ellipsize = android.text.TextUtils.TruncateAt.END
             }
             tv.typeface = Fonts.get(this)
+            if (item.isMail) tv.textDirection = View.TEXT_DIRECTION_LTR
             if (style == STYLE_ACCENT) tv.setTypeface(tv.typeface, android.graphics.Typeface.BOLD)
             tv.textSize = when {
                 isClip -> 12.5f
                 item.isAutoText -> suggFontSp * 0.78f
+                item.isMail -> suggFontSp * 0.86f
                 else -> suggFontSp
             }
             tv.maxLines = 1
@@ -2647,6 +3011,15 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                     // commit the ORIGINAL (possibly multi-line) phrase
                     tv.setOnClickListener { commitAutoText(text) }
                 }
+                item.isMail -> {
+                    tv.setOnClickListener { commitMail(text) }
+                    if (mails().has(text)) tv.setOnLongClickListener {
+                        showMenu(tv, listOf(MenuRow(getString(R.string.mail_forget), R.drawable.ic_key_trash, 0xFFE05B5B.toInt()) {
+                            mails().remove(text)
+                        }))
+                        true
+                    }
+                }
                 style == STYLE_TYPED -> {
                     tv.setOnClickListener { commitSuggestion(text) }
                     tv.setOnLongClickListener {
@@ -2679,7 +3052,26 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
      * Small menu above a suggested word: raise its rank (so it is offered
      * sooner) or delete it from the dictionary.
      */
-    private fun showWordMenu(anchor: View, word: String) {
+    private fun showWordMenu(anchor: View, word: String) = showMenu(anchor, listOf(
+        MenuRow(getString(R.string.word_boost), R.drawable.ic_key_arrow_up, keyboardView?.look?.accent ?: 0) {
+            // an explicit request: trust it outright. repeat(learn) would be
+            // refused now that learning rejects near-misses of real words,
+            // and refusing the user's own instruction is not the intent.
+            val st = store()
+            onWorker { st.learnExplicit(word) }
+            Toast.makeText(this, R.string.word_boosted, Toast.LENGTH_SHORT).show()
+        },
+        MenuRow(getString(R.string.word_delete), R.drawable.ic_key_trash, 0xFFE05B5B.toInt()) {
+            val st = store()
+            onWorker { st.forget(word); st.save() }
+            rejectedWords.add(word)
+            Toast.makeText(this, R.string.word_deleted, Toast.LENGTH_SHORT).show()
+        }))
+
+    private class MenuRow(val label: String, val icon: Int, val tint: Int, val action: () -> Unit)
+
+    /** A small menu above something on the strip. */
+    private fun showMenu(anchor: View, rows: List<MenuRow>) {
         wordMenu?.dismiss()
         val kv = keyboardView ?: return
         val density = resources.displayMetrics.density
@@ -2718,20 +3110,7 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
                 LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
-        row(getString(R.string.word_boost), R.drawable.ic_key_arrow_up, lk.accent) {
-            // an explicit request: trust it outright. repeat(learn) would be
-            // refused now that learning rejects near-misses of real words,
-            // and refusing the user's own instruction is not the intent.
-            val st = store()
-            onWorker { st.learnExplicit(word) }
-            Toast.makeText(this, R.string.word_boosted, Toast.LENGTH_SHORT).show()
-        }
-        row(getString(R.string.word_delete), R.drawable.ic_key_trash, 0xFFE05B5B.toInt()) {
-            val st = store()
-            onWorker { st.forget(word); st.save() }
-            rejectedWords.add(word)
-            Toast.makeText(this, R.string.word_deleted, Toast.LENGTH_SHORT).show()
-        }
+        for (r in rows) row(r.label, r.icon, r.tint, r.action)
 
         val popup = android.widget.PopupWindow(
             box,
@@ -2864,6 +3243,8 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         unregisterBackCallback()
         soundPool?.release()
         soundPool = null
+        speaker?.close()
+        speaker = null
         super.onDestroy()
     }
 

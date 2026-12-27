@@ -99,6 +99,10 @@ class SettingsActivity : HkActivity() {
             if (screen == "backup") wireBackup()
             if (screen == "typing") wireTyping()
             if (screen == "clipboard") wireClipboard()
+            findPreference<Preference>("screen_reader")?.setOnPreferenceClickListener {
+                try { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) {}
+                true
+            }
             PrefIcons.apply(preferenceScreen)
         }
 
@@ -163,6 +167,54 @@ class SettingsActivity : HkActivity() {
                 showLearnedWords()
                 true
             }
+            findPreference<Preference>("mail_saved")?.setOnPreferenceClickListener {
+                showSavedMails()
+                true
+            }
+        }
+
+        /** The remembered e-mail addresses: tick to delete, or add one. */
+        private fun showSavedMails() {
+            val ctx = requireContext()
+            val all = EmailStore(ctx).all().toTypedArray()
+            if (all.isEmpty()) { addMail(); return }
+            val checked = BooleanArray(all.size)
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle(R.string.pref_mail_saved)
+                .setMultiChoiceItems(all, checked) { _, which, on -> checked[which] = on }
+                .setPositiveButton(R.string.learned_delete) { _, _ ->
+                    val st = EmailStore(ctx)
+                    for (i in all.indices) if (checked[i]) st.remove(all[i])
+                    AutoTextStore.bumpDataVersion(ctx)
+                }
+                .setNeutralButton(R.string.autotext_add) { _, _ -> addMail() }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+
+        private fun addMail() {
+            val ctx = requireContext()
+            val field = android.widget.EditText(ctx)
+            field.inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            field.hint = "name@gmail.com"
+            field.textDirection = android.view.View.TEXT_DIRECTION_LTR
+            val box = android.widget.FrameLayout(ctx)
+            val m = Ui.dp(ctx, 22f)
+            box.addView(field, android.widget.FrameLayout.LayoutParams(-1, -2).apply { setMargins(m, m / 2, m, 0) })
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle(R.string.mail_add)
+                .setView(box)
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    val a = field.text.toString().trim()
+                    if (EmailText.isAddress(a)) {
+                        EmailStore(ctx).use(a, sure = true)
+                        AutoTextStore.bumpDataVersion(ctx)
+                        toast(getString(R.string.done))
+                    } else toast(getString(R.string.mail_wrong))
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
         }
 
         private fun wireClipboard() {

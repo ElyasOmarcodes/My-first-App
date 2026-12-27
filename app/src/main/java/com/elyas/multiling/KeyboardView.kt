@@ -38,6 +38,8 @@ class KeyboardView(context: Context) : View(context) {
         fun onSpaceLongPress()
         fun onSymLongPress()
         fun onShiftLongPress()
+        /** Delete has been held long enough to take whole words. */
+        fun onDeleteWords(count: Int) = onSpecial(Keys.DELETE)
     }
 
     var listener: Listener? = null
@@ -188,6 +190,79 @@ class KeyboardView(context: Context) : View(context) {
         requestLayout()
         layoutKeys()
         invalidate()
+        a11y.invalidateRoot()
+    }
+
+    // ------------------------------------------------------- screen reader
+    private val a11y = KeyA11y(this)
+    init {
+        androidx.core.view.ViewCompat.setAccessibilityDelegate(this, a11y)
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+
+    /** What a key is called aloud; the IME knows the language and the page. */
+    var nameOf: ((KeyDef, String) -> String)? = null
+
+    val keyCount get() = placed.size
+    fun keyIndexAt(x: Float, y: Float): Int =
+        if (inputBlocked || y >= height - paddingBottom) -1 else keyAt(x, y)?.let { placed.indexOf(it) } ?: -1
+    fun keyName(i: Int): String = placed.getOrNull(i)?.let { nameOf?.invoke(it.def, it.displayLabel) ?: it.displayLabel } ?: ""
+    fun keyBounds(i: Int, out: android.graphics.Rect): Boolean {
+        val r = placed.getOrNull(i)?.rect ?: return false
+        out.set(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
+        return true
+    }
+
+    /** What holding the key gives, or null when it gives nothing. */
+    fun holdName(i: Int): String? {
+        val k = placed.getOrNull(i)?.def ?: return null
+        return when {
+            helpMode && KeyHelp.has(k.code) -> context.getString(R.string.a11y_hold_help)
+            k.code == Keys.SPACE -> context.getString(R.string.menu_langs)
+            k.code == Keys.SYM || k.code == Keys.ABC -> context.getString(R.string.a11y_hold_menu)
+            k.code == Keys.SHIFT -> context.getString(R.string.a11y_caps)
+            k.code == Keys.DELETE -> context.getString(R.string.a11y_delete_word)
+            k.popupChars(shiftState > 0).isNotEmpty() -> context.getString(R.string.a11y_hold_more)
+            else -> null
+        }
+    }
+
+    /** The screen reader pressed a key. */
+    fun pressKey(i: Int): Boolean {
+        if (inputBlocked) return false
+        if (gridPopup != null || helpPopup != null) { dismissPopups(); return true }
+        emit(placed.getOrNull(i) ?: return false)
+        return true
+    }
+
+    /** The screen reader held a key: what slides under a finger otherwise
+     *  opens as a list to pick from. */
+    fun holdKey(i: Int): Boolean {
+        val k = placed.getOrNull(i)?.def ?: return false
+        if (inputBlocked) return false
+        when {
+            helpMode && KeyHelp.has(k.code) -> showHelp(k.code)
+            k.code == Keys.SPACE -> listener?.onSpaceLongPress()
+            k.code == Keys.SYM || k.code == Keys.ABC -> listener?.onSymLongPress()
+            k.code == Keys.SHIFT -> listener?.onShiftLongPress()
+            k.code == Keys.DELETE -> listener?.onDeleteWords(1)
+            else -> {
+                val chars = k.popupChars(shiftState > 0)
+                if (chars.isEmpty()) return false
+                showGridMenu(chars, initial = -1, cols = 5) { listener?.onChar(chars[it]) }
+            }
+        }
+        return true
+    }
+
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        // before Android 10 the screen reader cannot tell that this is a
+        // keyboard, so the key under the lifted finger is typed here
+        if (android.os.Build.VERSION.SDK_INT < 29 && event.action == MotionEvent.ACTION_HOVER_EXIT) {
+            val i = keyIndexAt(event.x, event.y)
+            if (i >= 0 && event.y >= 0f) pressKey(i)
+        }
+        return a11y.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
     }
 
     // -------------------------------------------------------------- paints
@@ -239,6 +314,8 @@ class KeyboardView(context: Context) : View(context) {
     private val pointers = HashMap<Int, PointerState>()
     private var longPressPointerId = -1
     private var repeatPointerId = -1
+    /** How often the held key has repeated; see [DeleteRamp]. */
+    private var repeats = 0
 
     private val handler = Handler(Looper.getMainLooper())
     private val longPressRunnable = Runnable { onLongPress() }
@@ -246,7 +323,13 @@ class KeyboardView(context: Context) : View(context) {
         override fun run() {
             val st = pointers[repeatPointerId] ?: return
             val key = st.key ?: return
-            if (key.def.repeatable && !st.cancelled) {
+            if (!key.def.repeatable || st.cancelled) return
+            if (key.def.code == Keys.DELETE) {
+                val i = repeats++
+                val words = DeleteRamp.words(i)
+                if (words == 0) emit(key) else listener?.onDeleteWords(words)
+                handler.postDelayed(this, DeleteRamp.pause(i))
+            } else {
                 emit(key)
                 handler.postDelayed(this, 50)
             }
@@ -693,7 +776,8 @@ class KeyboardView(context: Context) : View(context) {
             emit(key)
             st.committed = true
             repeatPointerId = id
-            handler.postDelayed(repeatRunnable, 400)
+            repeats = 0
+            handler.postDelayed(repeatRunnable, DeleteRamp.START_MS)
         } else {
             longPressPointerId = id
             // a slow tap must still do its work: the help waits longer
@@ -1061,7 +1145,9 @@ class KeyboardView(context: Context) : View(context) {
         highlightGrid()
 
         gridLeftInView = (width - totalW) / 2
-        gridTopInView = max(4 * density, height - totalH - (keyHeightDp * density) * 2.2f)
+        // a fourth row goes above: the entries people know keep their places
+        val extra = if (icons != null) max(0, rowsCount - 3) * gridCellH else 0f
+        gridTopInView = max(4 * density, height - (totalH - extra) - (keyHeightDp * density) * 2.2f) - extra
 
         val popup = PopupWindow(container, totalW.toInt(), totalH.toInt(), false)
         popup.isClippingEnabled = false
@@ -1121,7 +1207,7 @@ class KeyboardView(context: Context) : View(context) {
         if (gridCount == 0) return
         val col = ((x - gridLeftInView) / gridCellW).toInt()
         val row = ((y - gridTopInView) / gridCellH).toInt()
-        if (x >= gridLeftInView && y >= gridTopInView && col in 0 until gridCols && row >= 0) {
+        if (x >= gridLeftInView && y >= gridTopInView && x < gridLeftInView + gridCellW * gridCols && col in 0 until gridCols && row >= 0) {
             val idx = row * gridCols + col
             // outside the item range keeps the current selection
             if (idx in 0 until gridCount) gridIndex = idx
@@ -1132,11 +1218,15 @@ class KeyboardView(context: Context) : View(context) {
     private fun highlightGrid() {
         for ((i, tv) in gridViews.withIndex()) {
             val on = i == gridIndex
+            // an inset background replaces the view's padding, which would
+            // move the chosen icon up
+            val pad = tv.paddingTop
             tv.background = if (!on) null else android.graphics.drawable.InsetDrawable(
                 GradientDrawable().apply {
                     setColor(look.accent)
                     cornerRadius = 15 * density
                 }, (4 * density).toInt())
+            tv.setPadding(0, pad, 0, 0)
             val fg = if (on) look.onAccent else look.onPopup
             tv.setTextColor(fg)
             tv.compoundDrawables[1]?.let { androidx.core.graphics.drawable.DrawableCompat.setTint(it, fg) }

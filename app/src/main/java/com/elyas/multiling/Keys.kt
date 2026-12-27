@@ -80,6 +80,10 @@ object Keys {
     const val END = -38
     const val UNDO = -40
     const val REDO = -41
+
+    // one-handed keyboard, against the left or right edge
+    const val HAND_LEFT = -50
+    const val HAND_RIGHT = -51
 }
 
 /** One language with its letter rows. Rows are defined visually left-to-right. */

@@ -47,6 +47,9 @@ object KeyHelp {
 
     fun has(code: Int) = code in KEYS
 
+    fun homeIcon(rtl: Boolean) = if (rtl) R.drawable.ic_key_end else R.drawable.ic_key_home
+    fun endIcon(rtl: Boolean) = if (rtl) R.drawable.ic_key_home else R.drawable.ic_key_end
+
     fun demo(c: Context, code: Int): Demo? {
         val s = c.getString(R.string.demo_text)
         val all = s.length
@@ -57,9 +60,9 @@ object KeyHelp {
         val rtl = s[0].code > 0x590
         val on = if (rtl) R.drawable.ic_key_arrow_left else R.drawable.ic_key_arrow_right
         return when (code) {
-            Keys.HOME -> Demo(R.string.help_home, R.string.help_home_text, listOf(R.drawable.ic_key_home), listOf(
+            Keys.HOME -> Demo(R.string.help_home, R.string.help_home_text, listOf(homeIcon(rtl)), listOf(
                 Step(-1, s, all), Step(0, s, 0, ms = 1700)))
-            Keys.END -> Demo(R.string.help_end, R.string.help_end_text, listOf(R.drawable.ic_key_end), listOf(
+            Keys.END -> Demo(R.string.help_end, R.string.help_end_text, listOf(endIcon(rtl)), listOf(
                 Step(-1, s, 0), Step(0, s, all, ms = 1700)))
             Keys.TAB -> Demo(R.string.help_tab, R.string.help_tab_text, listOf(R.drawable.ic_key_tab), listOf(
                 Step(-1, less, cut), Step(0, less, 0, field = 1, ms = 1700)), fields = 2)
