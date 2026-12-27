@@ -52,6 +52,11 @@
             android:exported="false"
             android:label="@string/settings_title" />
 
+        <activity
+            android:name=".DesignStudioActivity"
+            android:exported="false"
+            android:label="@string/studio_title" />
+
 
         <activity
             android:name=".PrivacyActivity"

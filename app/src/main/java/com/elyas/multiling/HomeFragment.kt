@@ -49,7 +49,7 @@ class HomeFragment : Fragment(R.layout.frag_home) {
         // ---- quick actions
         quick(view.findViewById(R.id.quick_look), R.drawable.ic_m_palette, Ui.Tone.BLUE,
             R.string.quick_look_title, R.string.quick_look_sub) {
-            startActivity(SettingsActivity.intent(c, "look"))
+            startActivity(DesignStudioActivity.intent(c, DesignStudioActivity.THEMES))
         }
         quick(view.findViewById(R.id.quick_langs), R.drawable.ic_m_globe, Ui.Tone.TEAL,
             R.string.quick_langs_title, R.string.quick_langs_sub) {
@@ -61,7 +61,7 @@ class HomeFragment : Fragment(R.layout.frag_home) {
         }
         quick(view.findViewById(R.id.quick_sizes), R.drawable.ic_m_format_size, Ui.Tone.AMBER,
             R.string.quick_sizes_title, R.string.quick_sizes_sub) {
-            startActivity(SettingsActivity.intent(c, "sizes"))
+            startActivity(DesignStudioActivity.intent(c, DesignStudioActivity.SIZE))
         }
         view.findViewById<View>(R.id.sec_quick).let { sec ->
             Ui.tone(sec.findViewById(R.id.sec_icon_box),

@@ -23,23 +23,6 @@ object PrefIcons {
     /** key → icon, tone. Colours follow meaning: size cyan/blue, text teal,
      *  learning violet, sound teal, danger rose, files amber. */
     private val MAP: Map<String, Pair<Int, Ui.Tone>> = mapOf(
-        // look
-        "theme" to (R.drawable.ic_m_palette to Ui.Tone.VIOLET),
-        "key_border" to (R.drawable.ic_m_border to Ui.Tone.INDIGO),
-        "hints" to (R.drawable.ic_m_label to Ui.Tone.BLUE),
-        "key_font_vazir" to (R.drawable.ic_m_font to Ui.Tone.PINK),
-        "preview" to (R.drawable.ic_m_zoom to Ui.Tone.TEAL),
-        // sizes
-        "key_height" to (R.drawable.ic_m_height to Ui.Tone.VIOLET),
-        "land_height_pct" to (R.drawable.ic_m_landscape to Ui.Tone.INDIGO),
-        "split_landscape" to (R.drawable.ic_m_landscape to Ui.Tone.TEAL),
-        "key_gap" to (R.drawable.ic_m_grid to Ui.Tone.BLUE),
-        "corner_radius" to (R.drawable.ic_m_corner to Ui.Tone.CYAN),
-        "font_scale" to (R.drawable.ic_m_format_size to Ui.Tone.TEAL),
-        "hint_scale" to (R.drawable.ic_m_text_fields to Ui.Tone.GREEN),
-        "sugg_font" to (R.drawable.ic_m_short_text to Ui.Tone.AMBER),
-        "nav_gap_auto" to (R.drawable.ic_m_bottom_bar to Ui.Tone.ORANGE),
-        "bottom_gap" to (R.drawable.ic_m_align_bottom to Ui.Tone.ROSE),
         // typing
         "suggestion_bar" to (R.drawable.ic_m_short_text to Ui.Tone.BLUE),
         "suggestions" to (R.drawable.ic_m_bulb to Ui.Tone.AMBER),
@@ -78,31 +61,8 @@ object PrefIcons {
         "dict_import" to (R.drawable.ic_m_download to Ui.Tone.GREEN),
         "dict_export" to (R.drawable.ic_m_upload to Ui.Tone.AMBER),
         "clean_typos" to (R.drawable.ic_m_magic to Ui.Tone.ORANGE),
-        "clear_learned" to (R.drawable.ic_m_sweep to Ui.Tone.ROSE),
-        // colours
-        "col_custom" to (R.drawable.ic_m_palette to Ui.Tone.PINK),
-        "col_bg" to (R.drawable.ic_m_paint to Ui.Tone.VIOLET),
-        "screen_col_keys" to (R.drawable.ic_m_keyboard to Ui.Tone.BLUE),
-        "screen_col_special" to (R.drawable.ic_m_star to Ui.Tone.AMBER),
-        "screen_col_text" to (R.drawable.ic_m_text_fields to Ui.Tone.TEAL),
-        "theme_export" to (R.drawable.ic_m_upload to Ui.Tone.AMBER),
-        "theme_import" to (R.drawable.ic_m_download to Ui.Tone.GREEN),
-        "col_text" to (R.drawable.ic_m_title to Ui.Tone.BLUE),
-        "col_hint" to (R.drawable.ic_m_label to Ui.Tone.TEAL)
+        "clear_learned" to (R.drawable.ic_m_sweep to Ui.Tone.ROSE)
     )
-
-    /** Colour-group rows share keys across the "keys" and "special" pages. */
-    private fun lookup(key: String): Pair<Int, Ui.Tone>? {
-        MAP[key]?.let { return it }
-        return when {
-            key.endsWith("_mode") -> R.drawable.ic_m_gradient to Ui.Tone.VIOLET
-            key.endsWith("_grad_style") -> R.drawable.ic_m_gradient to Ui.Tone.TEAL
-            key.endsWith("_grad_dir") -> R.drawable.ic_m_direction to Ui.Tone.AMBER
-            key.endsWith("_grad") -> R.drawable.ic_m_contrast to Ui.Tone.PINK
-            key == "col_key" || key == "col_special" -> R.drawable.ic_m_circle to Ui.Tone.BLUE
-            else -> null
-        }
-    }
 
     /** Walk the screen and give each row its tile. */
     fun apply(group: PreferenceGroup) {
@@ -113,7 +73,7 @@ object PrefIcons {
                 continue
             }
             val k = p.key ?: continue
-            val (icon, tone) = lookup(k) ?: continue
+            val (icon, tone) = MAP[k] ?: continue
             tile(p.context, icon, tone)?.let { p.icon = it }
         }
     }

@@ -11,8 +11,9 @@ import com.google.android.material.card.MaterialCardView
 
 /**
  * Settings tab: app language as option tiles, light / auto / dark as a
- * segmented button, then every keyboard area as a row in grouped cards.
- * Each area opens in [SettingsActivity].
+ * segmented button, the app colour, the way into the design studio, then
+ * every other keyboard area as a row in grouped cards. Each area opens in
+ * [SettingsActivity].
  */
 class SettingsTabFragment : Fragment(R.layout.frag_settings) {
 
@@ -27,15 +28,18 @@ class SettingsTabFragment : Fragment(R.layout.frag_settings) {
             Area("control", R.drawable.ic_m_arrows, Ui.Tone.AMBER, R.string.pref_cat_control, R.string.screen_control_sum),
             Area("feedback", R.drawable.ic_m_vibration, Ui.Tone.ORANGE, R.string.pref_cat_feedback, R.string.screen_feedback_sum)
         ),
-        R.string.set_look to listOf(
-            Area("look", R.drawable.ic_m_keyboard, Ui.Tone.BLUE, R.string.pref_cat_look, R.string.screen_look_sum),
-            Area("colors", R.drawable.ic_m_palette, Ui.Tone.PINK, R.string.pref_cat_colors, R.string.screen_colors_sum),
-            Area("sizes", R.drawable.ic_m_text_fields, Ui.Tone.CYAN, R.string.pref_cat_sizes, R.string.screen_sizes_sum)
-        ),
         R.string.set_data to listOf(
             Area("backup", R.drawable.ic_m_book, Ui.Tone.ROSE, R.string.pref_cat_dict, R.string.screen_backup_sum)
         )
     )
+
+    override fun onResume() {
+        super.onResume()
+        // back from the studio: show the keyboard as it is now
+        val c = context ?: return
+        (view?.findViewById<android.view.ViewGroup>(R.id.studio_board)?.getChildAt(0) as? MiniBoard)?.look =
+            KbLook.from(c, androidx.preference.PreferenceManager.getDefaultSharedPreferences(c))
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val c = requireContext()
@@ -70,6 +74,33 @@ class SettingsTabFragment : Fragment(R.layout.frag_settings) {
                 else -> AppLook.SYSTEM
             }
             if (mode != AppLook.current(c)) AppLook.switchTo(requireActivity(), mode)
+        }
+
+        // ---- the app's colour: ten ready ones and any other
+        Rows.bindHead(view.findViewById(R.id.head_accent), R.drawable.ic_m_paint, Ui.Tone.VIOLET,
+            getString(R.string.accent_title), getString(R.string.accent_sub))
+        AccentPicker.fill(view.findViewById(R.id.accent_box), requireActivity()) { work ->
+            val before = AppColor.signature(c)
+            work()
+            // the swatch shows its tick before the screen is repainted
+            if (AppColor.signature(c) != before) view.postDelayed({ activity?.recreate() }, 160)
+        }
+
+        // ---- everything about looks lives in the studio
+        val studio = view.findViewById<View>(R.id.studio_card)
+        studio.setOnClickListener { startActivity(DesignStudioActivity.intent(c, DesignStudioActivity.THEMES)) }
+        view.findViewById<android.widget.FrameLayout>(R.id.studio_board).apply {
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) =
+                    o.setRoundRect(0, 0, v.width, v.height, Ui.dp(c, 12f).toFloat())
+            }
+            addView(MiniBoard(c, KbLook.from(c, androidx.preference.PreferenceManager.getDefaultSharedPreferences(c))))
+        }
+        val tools = listOf(R.id.st_themes to DesignStudioActivity.THEMES, R.id.st_colours to DesignStudioActivity.COLOURS,
+            R.id.st_shape to DesignStudioActivity.SHAPE, R.id.st_size to DesignStudioActivity.SIZE, R.id.st_text to DesignStudioActivity.TEXT)
+        for ((id, tool) in tools) view.findViewById<View>(id).setOnClickListener {
+            startActivity(DesignStudioActivity.intent(c, tool))
         }
 
         // ---- keyboard areas, grouped

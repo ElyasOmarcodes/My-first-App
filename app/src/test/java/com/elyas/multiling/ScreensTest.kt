@@ -63,8 +63,37 @@ class ScreensTest {
         prefs()
         screen("main_home", MainActivity::class.java)
         screen("main_settings", MainActivity::class.java, MainActivity.intent(app, MainActivity.TAB_SETTINGS))
-        screen("set_look", SettingsActivity::class.java, SettingsActivity.intent(app, "look"))
+        for (n in listOf("clipboard", "typing", "control"))
+            screen("set_$n", SettingsActivity::class.java, SettingsActivity.intent(app, n))
     }
+
+    private val tools = listOf(DesignStudioActivity.THEMES, DesignStudioActivity.COLOURS,
+        DesignStudioActivity.SHAPE, DesignStudioActivity.SIZE, DesignStudioActivity.TEXT)
+
+    private fun studio(name: String) {
+        for (t in tools) screen("${name}_$t", DesignStudioActivity::class.java, DesignStudioActivity.intent(app, t))
+    }
+
+    @Test fun pickers() {
+        if (!wanted("picker")) return
+        prefs("color_recent" to "FF336699,FFE0338C,FF23A05A")
+        for ((name, alpha) in listOf("picker" to false, "picker_alpha" to true)) {
+            val a = Robolectric.buildActivity(DesignStudioActivity::class.java, DesignStudioActivity.intent(app, DesignStudioActivity.COLOURS)).setup().get()
+            idle()
+            val d = ColorSheet.show(a, app.getString(R.string.part_letters), 0xCCE0338C.toInt(), alpha, onLive = {}) {}
+            idle()
+            save(name, d.window!!.decorView)
+            d.dismiss(); a.finish()
+        }
+    }
+
+    @Test fun studioDay() { dynamicPrefs(); studio("studio_day") }
+
+    @Test @Config(qualifiers = "+night") fun studioNight() { dynamicPrefs("app_color" to "teal"); studio("studio_night") }
+
+    @Test @Config(qualifiers = "+land") fun studioLand() { prefs(); ThemePresets.bootstrap(app); studio("studio_land") }
+
+    @Test fun mainNight() { prefs("app_color" to "orange"); screen("mainc_settings", MainActivity::class.java, MainActivity.intent(app, MainActivity.TAB_SETTINGS)) }
 
     // ----------------------------------------------------------- keyboard
     private class Kb(val ime: MultilingIME, val view: View, val text: android.widget.EditText)

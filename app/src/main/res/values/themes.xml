@@ -181,6 +181,22 @@
         <item name="android:textSize">13sp</item>
     </style>
 
+    <!-- a shortcut to one tool of the design studio -->
+    <style name="Widget.Hk.StudioTool" parent="">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">6dp</item>
+        <item name="android:drawablePadding">5dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textSize">12.5sp</item>
+        <item name="android:textColor">?attr/colorOnPrimaryContainer</item>
+        <item name="drawableTint">?attr/colorOnPrimaryContainer</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+    </style>
+
     <style name="Widget.Hk.Button.Filled" parent="Widget.Material3.Button">
         <item name="android:minHeight">48dp</item>
         <item name="android:textSize">15sp</item>

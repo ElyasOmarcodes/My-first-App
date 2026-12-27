@@ -13,7 +13,7 @@ android {
     applicationId = "com.elyasomar.keyflux"
     minSdk = 24
     targetSdk = 36
-    versionCode = 63
+    versionCode = 64
     versionName = "1.4.0"
     // the app ships Pashto (default), Farsi and English; keep exactly those
     // locales so androidx's other translations are trimmed from the APK.

@@ -2,10 +2,7 @@ package com.elyas.multiling
 
 import android.app.Activity
 import android.content.Intent
-import android.content.SharedPreferences
 import android.os.Bundle
-import android.view.View
-import android.widget.FrameLayout
 import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.preference.Preference
@@ -13,27 +10,20 @@ import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
 
 /**
- * One settings area (look, typing, colours…) under a large collapsing app
- * bar. The index of areas is the Settings tab of [MainActivity]; this screen
- * shows a single area and anything nested inside it. Look, size and colour
- * areas dock a live keyboard preview at the bottom.
+ * One settings area (typing, clipboard, feedback…) under a large collapsing
+ * app bar. The index of areas is the Settings tab of [MainActivity]; how the
+ * keyboard looks is the business of [DesignStudioActivity].
  */
 class SettingsActivity : HkActivity() {
 
     companion object {
-        /** Open one settings area, e.g. "look", "typing", "colors". */
+        /** Open one settings area, e.g. "typing", "clipboard". */
         fun intent(c: android.content.Context, screen: String): Intent =
             Intent(c, SettingsActivity::class.java).putExtra("open_screen", screen)
 
         /** Title for each screen, shown in the large collapsing app bar. */
         fun titleOf(screen: String): Int = when (screen) {
             "langs" -> R.string.pref_cat_langs
-            "look" -> R.string.pref_cat_look
-            "colors" -> R.string.pref_cat_colors
-            "col_keys" -> R.string.pref_col_cat_key_group
-            "col_special" -> R.string.pref_col_cat_special_group
-            "col_text" -> R.string.pref_col_cat_text
-            "sizes" -> R.string.pref_cat_sizes
             "typing" -> R.string.pref_cat_typing
             "autotext" -> R.string.pref_cat_autotext
             "control" -> R.string.pref_cat_control
@@ -43,14 +33,6 @@ class SettingsActivity : HkActivity() {
             else -> R.string.settings_title
         }
     }
-
-    private lateinit var preview: KeyboardView
-    private lateinit var previewCard: View
-    private lateinit var collapsing: com.google.android.material.appbar.CollapsingToolbarLayout
-    private var rootScreen = "look"
-
-    private val prefListener =
-        SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshPreview() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,21 +47,20 @@ class SettingsActivity : HkActivity() {
             finish()
             return
         }
-        rootScreen = screen
+        // links from before the studio existed
+        studioTool(screen)?.let {
+            startActivity(DesignStudioActivity.intent(this, it))
+            finish()
+            return
+        }
 
         Ui.edgeToEdge(this)
         setContentView(R.layout.activity_settings)
-        collapsing = findViewById(R.id.collapsing)
+        findViewById<com.google.android.material.appbar.CollapsingToolbarLayout>(R.id.collapsing)
+            .title = getString(titleOf(screen))
         findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar)
             .setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
 
-        previewCard = findViewById(R.id.preview_card)
-        findViewById<View>(R.id.btn_preview).setOnClickListener { togglePreview() }
-        preview = KeyboardView(this)
-        findViewById<FrameLayout>(R.id.preview_holder).addView(preview)
-        // the preview panel is the lowest thing on screen: it clears the
-        // navigation bar; without it the list does
-        Ui.padForBars(findViewById(R.id.preview_holder), top = false, bottom = true)
         Ui.padForBars(findViewById(R.id.settings_host), top = false, bottom = true)
 
         if (savedInstanceState == null) {
@@ -87,103 +68,13 @@ class SettingsActivity : HkActivity() {
                 .replace(R.id.settings_host, SettingsFragment.create(screen))
                 .commit()
         }
-        supportFragmentManager.addOnBackStackChangedListener { onScreenChanged() }
-        onScreenChanged()
     }
 
-    override fun onResume() {
-        super.onResume()
-        PreferenceManager.getDefaultSharedPreferences(this)
-            .registerOnSharedPreferenceChangeListener(prefListener)
-        refreshPreview()
-    }
-
-    override fun onPause() {
-        PreferenceManager.getDefaultSharedPreferences(this)
-            .unregisterOnSharedPreferenceChangeListener(prefListener)
-        super.onPause()
-    }
-
-    private var previewAvailable = false
-
-    private fun previewShown(): Boolean =
-        PreferenceManager.getDefaultSharedPreferences(this).getBoolean("settings_preview_shown", true)
-
-    private fun paintPreviewButton() {
-        val b = findViewById<com.google.android.material.button.MaterialButton>(R.id.btn_preview)
-        val shown = previewShown()
-        b.setIconResource(if (shown) R.drawable.ic_m_keyboard_hide else R.drawable.ic_m_keyboard)
-        val label = getString(if (shown) R.string.preview_hide else R.string.preview_show)
-        b.contentDescription = label
-        Ui.tip(b, label)
-    }
-
-    /** Slide the preview away (or back) to give the list the room. */
-    private fun togglePreview() {
-        val shown = !previewShown()
-        PreferenceManager.getDefaultSharedPreferences(this).edit()
-            .putBoolean("settings_preview_shown", shown).apply()
-        paintPreviewButton()
-        if (!previewAvailable) return
-        val card = previewCard
-        if (shown) {
-            card.visibility = View.VISIBLE
-            card.translationY = card.height.toFloat().coerceAtLeast(Ui.dp(this, 200f).toFloat())
-            card.alpha = 0f
-            card.animate().translationY(0f).alpha(1f).setDuration(300)
-                .setInterpolator(android.view.animation.DecelerateInterpolator(1.8f)).start()
-            refreshPreview()
-        } else {
-            card.animate().translationY(card.height.toFloat()).alpha(0f).setDuration(240)
-                .withEndAction { card.visibility = View.GONE; card.translationY = 0f; card.alpha = 1f }
-                .start()
-        }
-    }
-
-    /** Go one level deeper inside this activity (colours → key colours). */
-    fun openScreen(screen: String, @Suppress("UNUSED_PARAMETER") title: CharSequence) {
-        supportFragmentManager.beginTransaction()
-            .setCustomAnimations(R.anim.tab_in, R.anim.tab_out, R.anim.tab_in, R.anim.tab_out)
-            .replace(R.id.settings_host, SettingsFragment.create(screen))
-            .addToBackStack(screen)
-            .commit()
-    }
-
-    private fun currentScreen(): String {
-        val i = supportFragmentManager.backStackEntryCount
-        return if (i == 0) rootScreen
-        else supportFragmentManager.getBackStackEntryAt(i - 1).name ?: rootScreen
-    }
-
-    private fun onScreenChanged() {
-        val screen = currentScreen()
-        collapsing.title = getString(titleOf(screen))
-        val show = screen == "look" || screen == "sizes" || screen == "colors" ||
-            screen.startsWith("col_")
-        previewAvailable = show
-        findViewById<View>(R.id.btn_preview).visibility = if (show) View.VISIBLE else View.GONE
-        previewCard.visibility = if (show && previewShown()) View.VISIBLE else View.GONE
-        paintPreviewButton()
-        if (show) refreshPreview()
-    }
-
-    /** Live keyboard preview reflecting the current preferences. */
-    private fun refreshPreview() {
-        if (!::previewCard.isInitialized || previewCard.visibility != View.VISIBLE) return
-        val p = PreferenceManager.getDefaultSharedPreferences(this)
-        preview.look = KbLook.from(this, p)
-        preview.keyHeightDp = p.getInt("key_height", 72)
-        val rows = ArrayList<List<KeyDef>>(Layouts.PASHTO.rows)
-        rows.add(
-            listOf(
-                KeyDef("۱۲۳", code = Keys.SYM, width = 1.5f, hintIcon = Keys.ICON_MIC),
-                KeyDef("ـ"),
-                KeyDef("پښتو", code = Keys.SPACE, width = 4f),
-                KeyDef("."),
-                KeyDef("↵", code = Keys.ENTER, width = 1.5f)
-            )
-        )
-        preview.setKeyboard(rows, rows.map { row -> row.map { it.label } })
+    private fun studioTool(screen: String): String? = when {
+        screen == "look" -> DesignStudioActivity.THEMES
+        screen == "sizes" -> DesignStudioActivity.SIZE
+        screen == "colors" || screen.startsWith("col_") -> DesignStudioActivity.COLOURS
+        else -> null
     }
 
     // ------------------------------------------------------------ fragment
@@ -195,27 +86,17 @@ class SettingsActivity : HkActivity() {
             val screen = arguments?.getString("screen") ?: "main"
             val res = when (screen) {
                 "langs" -> R.xml.prefs_langs
-                "look" -> R.xml.prefs_look
-                "colors" -> R.xml.prefs_colors
-                "col_keys" -> R.xml.prefs_col_keys
-                "col_special" -> R.xml.prefs_col_special
-                "col_text" -> R.xml.prefs_col_text
-                "sizes" -> R.xml.prefs_sizes
                 "typing" -> R.xml.prefs_typing
                 "autotext" -> R.xml.prefs_autotext
                 "control" -> R.xml.prefs_control
                 "clipboard" -> R.xml.prefs_clipboard
                 "feedback" -> R.xml.prefs_feedback
                 "backup" -> R.xml.prefs_backup
-                else -> R.xml.prefs_look
+                else -> R.xml.prefs_typing
             }
             setPreferencesFromResource(res, rootKey)
             if (screen == "autotext") wireAutoText()
-            if (screen == "look") wireLook()
             if (screen == "backup") wireBackup()
-            if (screen == "colors") wireColors()
-            if (screen == "col_keys") wireColorGroup("col_key", "col_key_grad_on")
-            if (screen == "col_special") wireColorGroup("col_special", "col_special_grad_on")
             if (screen == "typing") wireTyping()
             if (screen == "clipboard") wireClipboard()
             PrefIcons.apply(preferenceScreen)
@@ -255,66 +136,6 @@ class SettingsActivity : HkActivity() {
             }
             setDivider(null)
             setDividerHeight(0)
-        }
-
-        private fun wireLook() {
-            // preset themes (p_*) apply their bundled theme.txt; picking a
-            // plain theme switches custom colours off so it actually shows
-            findPreference<Preference>("theme")?.onPreferenceChangeListener =
-                Preference.OnPreferenceChangeListener { _, newValue ->
-                    val v = newValue as? String
-                    if (ThemePresets.isPreset(v)) {
-                        ThemePresets.apply(requireContext(), v!!)
-                    } else {
-                        PreferenceManager.getDefaultSharedPreferences(requireContext())
-                            .edit().putBoolean("col_custom", false).apply()
-                    }
-                    true
-                }
-        }
-
-        private fun wireColors() {
-            findPreference<Preference>("theme_export")?.setOnPreferenceClickListener {
-                createDocument(REQ_THEME_EXPORT, "theme.txt")
-                true
-            }
-            findPreference<Preference>("theme_import")?.setOnPreferenceClickListener {
-                openDocument(REQ_THEME_IMPORT)
-                true
-            }
-            // colour sub-pages: letter keys / special keys / text colours
-            val subs = listOf(
-                "screen_col_keys" to "col_keys",
-                "screen_col_special" to "col_special",
-                "screen_col_text" to "col_text"
-            )
-            for ((key, screen) in subs) {
-                findPreference<Preference>(key)?.setOnPreferenceClickListener { pref ->
-                    (activity as? SettingsActivity)?.openScreen(screen, pref.title ?: "")
-                    true
-                }
-            }
-        }
-
-        /** One colour group page: gradient options only show in "two colours"
-         *  mode; the direction only applies to the linear style. */
-        private fun wireColorGroup(prefix: String, legacyKey: String) {
-            val refresh = Preference.OnPreferenceChangeListener { _, _ ->
-                view?.post { applyColorGroupVisibility(prefix, legacyKey) }
-                true
-            }
-            findPreference<Preference>("${prefix}_mode")?.onPreferenceChangeListener = refresh
-            findPreference<Preference>("${prefix}_grad_style")?.onPreferenceChangeListener = refresh
-            applyColorGroupVisibility(prefix, legacyKey)
-        }
-
-        private fun applyColorGroupVisibility(prefix: String, legacyKey: String) {
-            val p = PreferenceManager.getDefaultSharedPreferences(requireContext())
-            val two = KbLook.gradientOn(p, prefix)
-            findPreference<Preference>("${prefix}_grad")?.isVisible = two
-            findPreference<Preference>("${prefix}_grad_style")?.isVisible = two
-            val linear = (p.getString("${prefix}_grad_style", "linear") ?: "linear") == "linear"
-            findPreference<Preference>("${prefix}_grad_dir")?.isVisible = two && linear
         }
 
         private fun wireAutoText() {
@@ -497,22 +318,6 @@ class SettingsActivity : HkActivity() {
             return sb.toString()
         }
 
-        /** Only the visual keys (theme, colours, sizes) — for theme.txt. */
-        private fun exportTheme(): String {
-            val visual = ThemePresets.VISUAL_KEYS + "theme"
-            val p = PreferenceManager.getDefaultSharedPreferences(requireContext())
-            val sb = StringBuilder()
-            for ((k, v) in p.all) {
-                if (k !in visual) continue
-                when (v) {
-                    is Boolean -> sb.append(k).append("\tb\t").append(v).append('\n')
-                    is Int -> sb.append(k).append("\ti\t").append(v).append('\n')
-                    is String -> sb.append(k).append("\ts\t").append(v).append('\n')
-                }
-            }
-            return sb.toString()
-        }
-
         private fun importSettings(text: String): Int {
             val p = PreferenceManager.getDefaultSharedPreferences(requireContext())
             val e = p.edit()
@@ -668,18 +473,6 @@ class SettingsActivity : HkActivity() {
                         val n = importSettings(text)
                         toast(getString(R.string.imported_n_words, n))
                     }
-                    REQ_THEME_EXPORT -> {
-                        ctx.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
-                            it.write(exportTheme())
-                        }
-                        toast(getString(R.string.done))
-                    }
-                    REQ_THEME_IMPORT -> {
-                        val text = ctx.contentResolver.openInputStream(uri)
-                            ?.bufferedReader()?.readText() ?: return
-                        val n = importSettings(text)
-                        toast(getString(R.string.imported_n_words, n))
-                    }
                 }
             } catch (e: Exception) {
                 toast(e.message ?: "error")
@@ -697,8 +490,6 @@ class SettingsActivity : HkActivity() {
             private const val REQ_AUTOTEXT_EXPORT = 14
             private const val REQ_SETTINGS_EXPORT = 15
             private const val REQ_SETTINGS_IMPORT = 16
-            private const val REQ_THEME_EXPORT = 17
-            private const val REQ_THEME_IMPORT = 18
 
             fun create(screen: String): SettingsFragment {
                 val f = SettingsFragment()
