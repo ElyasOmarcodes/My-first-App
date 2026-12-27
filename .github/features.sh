@@ -14,8 +14,19 @@ adb push /tmp/prefs.xml /data/local/tmp/hk_prefs.xml >/dev/null
 adb shell chmod 644 /data/local/tmp/hk_prefs.xml
 adb shell run-as "$PKG" mkdir -p shared_prefs
 adb shell run-as "$PKG" cp /data/local/tmp/hk_prefs.xml "shared_prefs/${PKG}_preferences.xml"
+# a slow emulator: let it settle, and wait until Android has seen the new
+# keyboard (it scans after the install, in its own time)
+adb shell settings put global hide_error_dialogs 1
+for i in $(seq 1 60); do
+  adb shell ime list -a -s | grep -q "$PKG" && break
+  sleep 3
+done
+echo "== keyboard listed after about $((i * 3)) s:"; adb shell ime list -a -s
+adb logcat -d | grep -iE "InputMethodManagerService|InputMethodInfo" | grep -iE "keyflux|multiling|fail|unable|warn| W | E " | tail -10
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1
 adb shell ime enable "$IME"
 adb shell ime set "$IME"
+sleep 15
 adb shell settings put secure autofill_service "$PKG/com.elyas.multiling.TestFillService"
 adb shell cmd window user-rotation lock 0
 fields() { # what the text fields hold
