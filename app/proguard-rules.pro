@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# Activities, the keyboard service, views named in layouts and fragments are
+# kept by the rules the build derives from the manifest, the resources and the
+# libraries. Nothing here is looked up by name otherwise, so the rest may be
+# shrunk and renamed; Play gets the mapping file inside the bundle.

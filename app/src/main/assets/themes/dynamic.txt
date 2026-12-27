@@ -1,0 +1,16 @@
+theme	s	p_dynamic
+col_custom	b	false
+dyn_tone	s	vivid
+corner_radius	i	3
+key_gap	i	1
+key_height	i	72
+arrow_height	i	69
+key_height_land	i	42
+bottom_gap	i	42
+font_scale	i	64
+hint_scale	i	96
+sugg_font	i	17
+hints	b	true
+preview	b	true
+key_border	b	false
+key_shadow	i	2

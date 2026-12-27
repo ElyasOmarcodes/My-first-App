@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="lang_names">
+        <item>پشتو</item>
+        <item>دری / فارسی</item>
+        <item>عربی</item>
+        <item>اردو</item>
+        <item>English</item>
+    </string-array>
+
+    <string-array name="theme_names">
+        <item>مولتی‌لینگ (MultiLing) ✦</item>
+        <item>پویا (Dynamic) ✦</item>
+        <item>مدرن (Modern) ✦</item>
+        <item>سبز پرو (Green) ✦</item>
+        <item>آبی پرو (Blue) ✦</item>
+        <item>روشن پرو (Light) ✦</item>
+        <item>تیره (Dark)</item>
+        <item>روشن (Light)</item>
+        <item>کاملاً تیره (AMOLED)</item>
+    </string-array>
+
+    <string-array name="sound_type_names">
+        <item>کیفلکس (Keyflux) ✦</item>
+        <item>نرم (Pop)</item>
+        <item>کلیک (Click)</item>
+        <item>قطره (Drop)</item>
+        <item>چوبی (Wood)</item>
+        <item>حباب (Bubble)</item>
+        <item>خیلی نرم (Soft)</item>
+        <item>صدای سیستم</item>
+    </string-array>
+
+    <string-array name="col_mode_names">
+        <item>یک‌رنگ</item>
+        <item>دو‌رنگ (گرادیانت)</item>
+    </string-array>
+
+    <string-array name="grad_style_names">
+        <item>خطی (Linear)</item>
+        <item>شعاعی (Radial)</item>
+        <item>چرخشی (Sweep)</item>
+    </string-array>
+
+    <string-array name="grad_dir_names">
+        <item>عمودی ↓ (از بالا به پایین)</item>
+        <item>افقی ← (از کنار به کنار)</item>
+        <item>مورب ↘ (گوشه به گوشه)</item>
+        <item>مورب ↗ (گوشه به گوشه)</item>
+    </string-array>
+
+    <string-array name="longpress_names">
+        <item>خیلی سریع (200ms)</item>
+        <item>سریع (250ms)</item>
+        <item>متوسط (350ms)</item>
+        <item>کند (500ms)</item>
+        <item>خیلی کند (700ms)</item>
+    </string-array>
+    <string-array name="clip_suggest_names">
+        <item>پیشنهاد نشود</item>
+        <item>یک بار پیشنهاد شود</item>
+        <item>همیشه پیشنهاد شود</item>
+    </string-array>
+
+    <string-array name="emoji_families">
+        <item>لبخند و احساسات</item>
+        <item>مردم و دست‌ها</item>
+        <item>حیوانات و طبیعت</item>
+        <item>خوراک و نوشیدنی</item>
+        <item>بازی و فعالیت</item>
+        <item>سفر و مکان‌ها</item>
+        <item>اشیا</item>
+        <item>نمادها</item>
+        <item>پرچم‌ها</item>
+    </string-array>
+
+    <string-array name="kaomoji_moods">
+        <item>خوشحال</item>
+        <item>عشق</item>
+        <item>غمگین</item>
+        <item>عصبانی</item>
+        <item>متعجب</item>
+        <item>حیوانات</item>
+        <item>ژست‌ها</item>
+        <item>دیگر</item>
+    </string-array>
+
+    <string-array name="one_hand_names">
+        <item>پهنای کامل</item>
+        <item>دست چپ</item>
+        <item>دست راست</item>
+    </string-array>
+
+    <string-array name="a11y_signs">
+        <item>".=نقطه"</item>
+        <item>"۔=نقطه"</item>
+        <item>",=ویرگول انگلیسی"</item>
+        <item>"،=ویرگول"</item>
+        <item>"؟=علامت سؤال"</item>
+        <item>"?=علامت سؤال"</item>
+        <item>"!=علامت تعجب"</item>
+        <item>":=دونقطه"</item>
+        <item>"؛=نقطه‌ویرگول"</item>
+        <item>";=نقطه‌ویرگول"</item>
+        <item>"@=ات"</item>
+        <item>"#=هشتگ"</item>
+        <item>"-=خط تیره"</item>
+        <item>"_=زیرخط"</item>
+        <item>"/=اسلش"</item>
+        <item>"(=پرانتز باز"</item>
+        <item>")=پرانتز بسته"</item>
+        <item>"+=جمع"</item>
+        <item>"==مساوی"</item>
+        <item>"*=ستاره"</item>
+        <item>"%=درصد"</item>
+        <item>"&amp;=اند"</item>
+        <item>"\"=گیومه"</item>
+        <item>"\'=آپاستروف"</item>
+        <item>"ـ=کشیده"</item>
+        <item>"ء=همزه"</item>
+        <item>"zwnj=نیم‌فاصله"</item>
+        <item>"date=تاریخ"</item>
+        <item>"time=ساعت"</item>
+    </string-array>
+</resources>

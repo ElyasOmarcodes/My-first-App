@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+    <PreferenceCategory android:title="@string/cat_control">
+        <Preference android:key="hold_lesson" android:title="@string/pref_hold_lesson"
+            android:summary="@string/pref_hold_lesson_sum" />
+        <SwitchPreferenceCompat android:key="arrows" android:title="@string/pref_arrows"
+            android:summary="@string/pref_arrows_sum" android:defaultValue="false" />
+        <com.elyas.multiling.SliderPreference xmlns:app="http://schemas.android.com/apk/res-auto"
+            android:key="arrow_height" android:title="@string/pref_arrow_height"
+            android:defaultValue="69" android:max="150" app:min="50" android:dependency="arrows" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/cat_one_hand">
+        <ListPreference xmlns:app="http://schemas.android.com/apk/res-auto"
+            android:key="one_hand" android:title="@string/pref_one_hand"
+            android:entries="@array/one_hand_names" android:entryValues="@array/one_hand_values"
+            android:defaultValue="off" app:useSimpleSummaryProvider="true" />
+        <com.elyas.multiling.SliderPreference xmlns:app="http://schemas.android.com/apk/res-auto"
+            android:key="one_hand_width" android:title="@string/pref_one_hand_width"
+            android:defaultValue="82" android:max="92" app:min="68" />
+    </PreferenceCategory>
+</PreferenceScreen>

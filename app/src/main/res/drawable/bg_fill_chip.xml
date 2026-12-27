@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Drawn by the password manager, tinted in the theme's accent: the tint
+     keeps these alphas, so one colour gives a soft fill and a clearer edge. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#73FFFFFF" />
+    <stroke android:width="1dp" android:color="#F2FFFFFF" />
+    <corners android:radius="17dp" />
+</shape>
