@@ -44,17 +44,10 @@ use() { # use <keyboard>: until it really is the one in use
 restart() { adb shell am force-stop "$PKG"; sleep 3; adb shell ime enable "$IME" >/dev/null; use "${1:-$IME}"; }
 inuse() { echo "($1 with $(adb shell settings get secure default_input_method))"; }
 
-restart
-open KeyboardTestActivity --ez login true;  shot f1_login_chips 7
-adb logcat -d -s TestFill | tail -5
-adb shell input tap 420 1490;               shot f2_login_filled 2
-fields "after picking the first account"
-adb shell input tap 500 360;                shot f3_password_field 3
-
 # held delete, ours and Google's, on the same text: 90 words of ten letters
 W=$(printf 'abcdefghij_%.0s' $(seq 1 90))
 GB=com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME
-for kb in "$IME" "$GB"; do
+for kb in "$IME"; do   # add "$GB" to compare with Gboard
   for ms in 1000 2000 3000 4000 6000; do
     restart "$kb"
     open KeyboardTestActivity --es text "$W"; sleep 5
@@ -76,5 +69,16 @@ adb shell run-as "$PKG" sh -c "'sed -i \"s#</map>#<string name=\\\"one_hand\\\">
 restart
 open KeyboardTestActivity;                  shot f8_one_hand 6; inuse one-hand
 adb shell run-as "$PKG" cat "shared_prefs/${PKG}_preferences.xml" | grep one_hand
+adb shell run-as "$PKG" cp /data/local/tmp/hk_prefs.xml "shared_prefs/${PKG}_preferences.xml"
+for try in 1 2 3; do
+  restart; use "$IME"; sleep 4; use "$IME"
+  open KeyboardTestActivity --ez login true;  shot f1_login_chips 8
+  inuse login
+  adb logcat -d -s TestFill | tail -2
+  adb shell input tap 420 1460;               shot f2_login_filled 2
+  fields "after picking the first account"
+  adb shell cat /sdcard/u.xml | grep -q 'ali.khan@example.com' && break
+done
+
 echo "== crashes:"; adb logcat -d -b crash | tail -40
 ls -la "$OUT"

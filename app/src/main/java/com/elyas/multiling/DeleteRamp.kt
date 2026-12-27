@@ -10,6 +10,12 @@ import kotlin.math.pow
  * a paragraph takes seconds and the text can still be watched as it goes.
  */
 object DeleteRamp {
+    /** What is left of a pause once the deleting itself, begun at [since],
+     *  has taken its time; otherwise a slow app would slow the key down.
+     *  Never nothing: lifting the finger must get its turn. */
+    fun rest(pause: Long, since: Long): Long =
+        (pause - (android.os.SystemClock.uptimeMillis() - since)).coerceAtLeast(12L)
+
     const val START_MS = 400L
     private const val LETTERS = 20
     private const val WORD_FIRST_MS = 200.0

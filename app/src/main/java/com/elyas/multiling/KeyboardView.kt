@@ -325,10 +325,11 @@ class KeyboardView(context: Context) : View(context) {
             val key = st.key ?: return
             if (!key.def.repeatable || st.cancelled) return
             if (key.def.code == Keys.DELETE) {
+                val since = android.os.SystemClock.uptimeMillis()
                 val i = repeats++
                 val words = DeleteRamp.words(i)
                 if (words == 0) emit(key) else listener?.onDeleteWords(words)
-                handler.postDelayed(this, DeleteRamp.pause(i))
+                handler.postDelayed(this, DeleteRamp.rest(DeleteRamp.pause(i), since))
             } else {
                 emit(key)
                 handler.postDelayed(this, 50)

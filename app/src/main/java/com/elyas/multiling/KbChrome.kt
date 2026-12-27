@@ -100,8 +100,9 @@ object KbChrome {
         var i = 0
         val again = object : Runnable {
             override fun run() {
+                val since = android.os.SystemClock.uptimeMillis()
                 action(DeleteRamp.words(i))
-                v.postDelayed(this, DeleteRamp.pause(i++))
+                v.postDelayed(this, DeleteRamp.rest(DeleteRamp.pause(i++), since))
             }
         }
         // what a screen reader's double tap reaches
