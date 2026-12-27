@@ -64,9 +64,9 @@ shot g3_letters 0.5
 adb shell run-as "$PKG" sh -c "'sed -i \"s#</map>#<string name=\\\"one_hand\\\">right</string></map>#\" shared_prefs/${PKG}_preferences.xml'"
 restart
 open KeyboardTestActivity;                  sleep 6; inuse one-hand
-adb shell screenrecord --time-limit 5 /sdcard/glide.mp4 & sleep 1.5
-adb shell input tap 95 1923; wait
-adb pull /sdcard/glide.mp4 "$OUT/glide.mp4" >/dev/null 2>&1
+
+adb shell input tap 95 1923
+true   # (animations are off on the CI emulator; FeatureTest checks the glide)
 shot f8_other_hand 1
 adb shell run-as "$PKG" cat "shared_prefs/${PKG}_preferences.xml" | grep one_hand
 adb shell run-as "$PKG" cp /data/local/tmp/hk_prefs.xml "shared_prefs/${PKG}_preferences.xml"

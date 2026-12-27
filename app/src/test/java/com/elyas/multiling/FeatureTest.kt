@@ -321,11 +321,17 @@ class FeatureTest {
     @Test fun keyboardGlidesToTheOtherHand() {
         start("one_hand" to "right"); layout()
         val board = get<View>("rootView"); val was = board.left; assertTrue(was > 0)
+        // frames one after another, as on a phone, not all at once
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16))
         ime.onSpecial(Keys.HAND_LEFT)
         view.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, 0))
         view.layout(0, 0, view.measuredWidth, view.measuredHeight)
         view.viewTreeObserver.dispatchOnPreDraw()
         assertEquals(0, board.left); assertEquals("starts where it was", was.toFloat(), board.x, 1f)
+        val path = List(8) { idle(48); board.x }
+        println("glide: $path")
+        assertTrue("moves in steps, one way: $path", path.zipWithNext().all { (p, q) -> q <= p } && path.count { it > 1f && it < was - 1f } >= 3)
         idle(1000); assertEquals(0f, board.x, 0.5f); assertEquals(1f, board.scaleX, 0.001f)
     }
 }
