@@ -18,7 +18,9 @@ import com.google.android.material.button.MaterialButton
  * First-run introduction: welcome, app language, what the keyboard does,
  * and the two steps that turn it on. Pages slide in the reading direction
  * (swipe or Next), with growing dots underneath. Finishing — or skipping —
- * marks the intro done and opens the app.
+ * marks the intro done and opens the app. The page about holding a key cannot
+ * be passed before it has shown its first example, and whoever did the
+ * introduction in an earlier version gets that page alone, once.
  */
 class IntroActivity : HkActivity() {
 
@@ -26,6 +28,12 @@ class IntroActivity : HkActivity() {
         const val PREF_DONE = "intro_done"
 
         fun needed(c: Context): Boolean =
+            fresh(c) || HoldTour.needed(c)
+
+        /** The page about holding a key once more, from the settings. */
+        fun lesson(c: Context): Intent = Intent(c, IntroActivity::class.java).putExtra("lesson", true)
+
+        private fun fresh(c: Context) =
             !PreferenceManager.getDefaultSharedPreferences(c).getBoolean(PREF_DONE, false)
     }
 
@@ -33,6 +41,9 @@ class IntroActivity : HkActivity() {
     private lateinit var dots: LinearLayout
     private lateinit var next: MaterialButton
     private var page = 0
+    /** only the page about holding a key: the rest was seen before an update */
+    private var lesson = false
+    private val holdPage get() = pages.indexOfFirst { it.id == R.id.page_hold }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,8 +51,12 @@ class IntroActivity : HkActivity() {
         setContentView(R.layout.activity_intro)
         Ui.padForBars(findViewById(R.id.intro_content), top = true, bottom = true)
 
-        pages = listOf(R.id.page_welcome, R.id.page_lang, R.id.page_features, R.id.page_setup)
+        lesson = !fresh(this)
+        pages = (if (lesson) listOf(R.id.page_hold)
+            else listOf(R.id.page_welcome, R.id.page_lang, R.id.page_features, R.id.page_hold, R.id.page_setup))
             .map { findViewById(it) }
+        if (lesson) findViewById<View>(R.id.page_welcome).visibility = View.GONE
+        buildHold()
         dots = findViewById(R.id.intro_dots)
         next = findViewById(R.id.intro_next)
 
@@ -52,7 +67,7 @@ class IntroActivity : HkActivity() {
         buildDots()
 
         next.setOnClickListener { if (page == pages.size - 1) finishIntro() else go(page + 1) }
-        findViewById<View>(R.id.intro_skip).setOnClickListener { finishIntro() }
+        findViewById<View>(R.id.intro_skip).setOnClickListener { if (HoldTour.needed(this)) go(holdPage) else finishIntro() }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (page > 0) go(page - 1) else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
@@ -85,7 +100,7 @@ class IntroActivity : HkActivity() {
 
     // ------------------------------------------------------------ paging
     private fun go(to: Int) {
-        if (to == page || to !in pages.indices) return
+        if (to == page || to !in pages.indices || to > page && locked()) return
         val out = pages[page]
         val inn = pages[to]
         val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
@@ -101,6 +116,19 @@ class IntroActivity : HkActivity() {
         page = to
         refreshChrome(animate = true)
         enter(inn)
+    }
+
+    private fun locked() = page == holdPage && HoldTour.needed(this)
+
+    /** The moving picture starts when its page comes up, and lets the reader
+     *  go on once it has shown one key from question to answer. */
+    private fun buildHold() {
+        val stage = findViewById<android.widget.FrameLayout>(R.id.hold_stage)
+        stage.removeAllViews()
+        val tour = HoldTourView(this, KbLook.from(this, PreferenceManager.getDefaultSharedPreferences(this)))
+        tour.onFirstDone = { HoldTour.seen(this); refreshChrome(animate = true) }
+        val h = minOf(Ui.dp(this, 340f), (resources.displayMetrics.heightPixels * 0.46f).toInt())
+        stage.addView(tour, android.widget.FrameLayout.LayoutParams(minOf(Ui.dp(this, 460f), resources.displayMetrics.widthPixels - Ui.dp(this, 32f)), h, android.view.Gravity.CENTER))
     }
 
     /** The children of a page rise in one after another. */
@@ -140,7 +168,10 @@ class IntroActivity : HkActivity() {
         val last = page == pages.size - 1
         next.setText(if (last) R.string.intro_start else R.string.intro_next)
         next.setIconResource(if (last) R.drawable.ic_m_check else R.drawable.ic_m_next)
-        findViewById<View>(R.id.intro_skip).visibility = if (last) View.INVISIBLE else View.VISIBLE
+        if (lesson) { next.setText(R.string.hold_ok); dots.visibility = View.INVISIBLE }
+        next.isEnabled = !locked()
+        next.alpha = if (next.isEnabled) 1f else 0.45f
+        findViewById<View>(R.id.intro_skip).visibility = if (last || page >= holdPage) View.INVISIBLE else View.VISIBLE
     }
 
     // ------------------------------------------------------------- pages
@@ -231,7 +262,7 @@ class IntroActivity : HkActivity() {
     private fun finishIntro() {
         AppLocale.setLanguage(this, AppLocale.current(this))   // marks the language chosen
         PreferenceManager.getDefaultSharedPreferences(this).edit().putBoolean(PREF_DONE, true).apply()
-        startActivity(Intent(this, MainActivity::class.java))
+        if (!intent.getBooleanExtra("lesson", false)) startActivity(Intent(this, MainActivity::class.java))
         finish()
     }
 }

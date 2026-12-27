@@ -95,6 +95,22 @@ class ScreensTest {
 
     @Test fun mainNight() { prefs("app_color" to "orange"); screen("mainc_settings", MainActivity::class.java, MainActivity.intent(app, MainActivity.TAB_SETTINGS)) }
 
+    /** The lesson about holding a key, moment by moment. */
+    @Test fun holdTour() {
+        if (!wanted("hold")) return
+        val d = app.resources.displayMetrics.density
+        for ((name, look) in listOf("dark" to arrayOf<Pair<String, Any>>("theme" to "dark"), "dyn" to arrayOf<Pair<String, Any>>("theme" to KbLook.DYNAMIC, "app_color" to "teal"))) {
+            prefs(*look)
+            val v = HoldTourView(app, KbLook.from(app, PreferenceManager.getDefaultSharedPreferences(app)))
+            v.layout(0, 0, (379 * d).toInt(), (330 * d).toInt())
+            for (t in listOf(600L, 1250L, 1950L, 2480L, 4600L, 8600L)) { v.at = t; save("hold_${name}_${t.toString().padStart(5, '0')}", v) }
+        }
+        prefs()
+        screen("hold_page", IntroActivity::class.java)
+        prefs("app_lang" to "en")
+        screen("hold_page_en", IntroActivity::class.java)
+    }
+
     // ----------------------------------------------------------- keyboard
     private class Kb(val ime: MultilingIME, val view: View, val text: android.widget.EditText)
 

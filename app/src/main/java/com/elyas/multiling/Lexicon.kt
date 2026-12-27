@@ -1,6 +1,5 @@
 package com.elyas.multiling
 
-import org.tukaani.xz.XZInputStream
 import java.io.DataInputStream
 import java.io.File
 import java.io.InputStream
@@ -18,7 +17,7 @@ import java.io.InputStream
  * most common, the words that tend to follow each one, and for the most
  * common pairs, the words that follow the pair. Built by
  * `tools/dict/build_lex.py` from a few billion words of text; shipped as
- * `assets/dict/<lang>.lex.xz`, unpacked once per version into a file.
+ * `assets/dict/<lang>.kfp` (see [LexUnpack]), unpacked once per version into a file.
  */
 class Lexicon private constructor(private val b: ByteArray) {
 
@@ -234,23 +233,26 @@ class Lexicon private constructor(private val b: ByteArray) {
         /** Known, so never "corrected", but never offered either. */
         const val HIDDEN = 3
 
-        fun read(packed: InputStream): Lexicon = Lexicon(XZInputStream(packed.buffered(1 shl 16)).readBytes())
+        /** The app and the keyboard may want the same language at once: one unpacks, the other waits. */
+        private val locks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+        fun read(packed: InputStream): Lexicon = Lexicon(LexUnpack.unpack(packed.readBytes()))
 
         /**
          * The lexicon from its unpacked copy in [dir], or from [open] — the
          * packed asset — leaving a copy there for next time. Reading the copy
-         * takes a few milliseconds where unpacking takes a few hundred.
+         * takes a few milliseconds where unpacking takes a second or two.
          */
-        fun load(dir: File, name: String, version: Int, open: () -> InputStream): Lexicon {
+        fun load(dir: File, name: String, version: Int, open: () -> InputStream): Lexicon = synchronized(locks.getOrPut(name) { Any() }) {
             val f = File(dir, "$name-$version.lex")
             if (f.exists()) try {
                 val a = ByteArray(f.length().toInt())
                 DataInputStream(f.inputStream()).use { it.readFully(a) }
-                return Lexicon(a)
+                return@synchronized Lexicon(a)
             } catch (_: Exception) {
                 f.delete()
             }
-            val a = open().use { XZInputStream(it.buffered(1 shl 16)).readBytes() }
+            val a = LexUnpack.unpack(open().use { it.readBytes() })
             val lex = Lexicon(a)
             try {
                 dir.mkdirs()
@@ -260,7 +262,7 @@ class Lexicon private constructor(private val b: ByteArray) {
                 if (!tmp.renameTo(f)) tmp.delete()
             } catch (_: Exception) {
             }
-            return lex
+            lex
         }
     }
 }

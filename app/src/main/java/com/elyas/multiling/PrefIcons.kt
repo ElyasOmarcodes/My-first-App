@@ -48,6 +48,7 @@ object PrefIcons {
         "languages" to (R.drawable.ic_m_translate to Ui.Tone.BLUE),
         "space_swipe" to (R.drawable.ic_m_swap to Ui.Tone.TEAL),
         // control
+        "hold_lesson" to (R.drawable.ic_m_touch to Ui.Tone.PINK),
         "arrows" to (R.drawable.ic_m_arrows to Ui.Tone.INDIGO),
         "arrow_height" to (R.drawable.ic_m_height to Ui.Tone.VIOLET),
         // feedback

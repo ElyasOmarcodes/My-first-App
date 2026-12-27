@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
     <PreferenceCategory android:title="@string/cat_control">
+        <Preference android:key="hold_lesson" android:title="@string/pref_hold_lesson"
+            android:summary="@string/pref_hold_lesson_sum" />
         <SwitchPreferenceCompat android:key="arrows" android:title="@string/pref_arrows"
             android:summary="@string/pref_arrows_sum" android:defaultValue="false" />
         <com.elyas.multiling.SliderPreference xmlns:app="http://schemas.android.com/apk/res-auto"

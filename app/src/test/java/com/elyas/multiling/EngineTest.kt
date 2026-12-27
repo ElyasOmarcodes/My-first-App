@@ -27,6 +27,20 @@ class EngineTest {
         assertEquals("", bad.toString())
     }
 
+    /** What the phone unpacks is, byte for byte, what lexpack.c packed. */
+    @Test fun dictionariesUnpackExactly() {
+        val want = mapOf("ps" to "c06289e24fcf7338", "fa" to "e0685f4bd735edb2", "ur" to "7cb485e94807fc8d",
+            "ar" to "c51635bc25b3d3c5", "en" to "16bc235e3f567aa6")
+        for ((l, sum) in want) {
+            val packed = RuntimeEnvironment.getApplication().assets.open("dict/$l.kfp").use { it.readBytes() }
+            val t = System.nanoTime()
+            val a = LexUnpack.unpack(packed)
+            println("unpacked $l in ${(System.nanoTime() - t) / 1000000} ms")
+            val got = java.security.MessageDigest.getInstance("SHA-256").digest(a).take(8).joinToString("") { "%02x".format(it) }
+            assertEquals(l, sum, got)
+        }
+    }
+
     /** One slip at the start, in the middle and at the end; a neighbour in
      *  any direction, a missing, extra, doubled or swapped letter. */
     @Test fun english() = store("en").check("""

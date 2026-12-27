@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- First-run introduction: four soft pages (welcome, app language,
-     what the keyboard does, turning it on) with dots and a next button. -->
+<!-- First-run introduction: five soft pages (welcome, app language,
+     what the keyboard does, holding a key to learn it, turning it on) with dots and a next button. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/intro_root"
@@ -170,7 +170,41 @@
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
 
-            <!-- 4 · turn it on -->
+            <!-- 4 · hold a key to learn what it does -->
+            <LinearLayout
+                android:id="@+id/page_hold"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:visibility="gone">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="@string/hold_title"
+                    android:textAppearance="@style/TextAppearance.Hk.PageTitle"
+                    android:textSize="25sp" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginEnd="12dp"
+                    android:gravity="center"
+                    android:lineSpacingExtra="4dp"
+                    android:text="@string/hold_sub"
+                    android:textAppearance="@style/TextAppearance.Hk.Body" />
+                <FrameLayout
+                    android:id="@+id/hold_stage"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="30dp" />
+            </LinearLayout>
+
+            <!-- 5 · turn it on -->
             <LinearLayout
                 android:id="@+id/page_setup"
                 android:layout_width="match_parent"

@@ -451,4 +451,14 @@ Long-press a suggestion to delete it</string>
     <string name="a11y_hold_help">Explain this key</string>
     <string name="a11y_hold_menu">Menu</string>
     <string name="a11y_hold_more">More characters</string>
+
+    <!-- hold a key to learn what it does -->
+    <string name="hold_title">Not sure what a key does?</string>
+    <string name="hold_sub">On the control page, press and hold the key. The keyboard shows you what it does with a live example.</string>
+    <string name="hold_ask">What does this key do?</string>
+    <string name="hold_do">Press and hold it…</string>
+    <string name="hold_see">Watch the example</string>
+    <string name="pref_hold_lesson">Learn what the keys do</string>
+    <string name="pref_hold_lesson_sum">See how holding a key shows you what it does</string>
+    <string name="hold_ok">Got it</string>
 </resources>

@@ -99,6 +99,10 @@ class SettingsActivity : HkActivity() {
             if (screen == "backup") wireBackup()
             if (screen == "typing") wireTyping()
             if (screen == "clipboard") wireClipboard()
+            findPreference<Preference>("hold_lesson")?.setOnPreferenceClickListener {
+                startActivity(IntroActivity.lesson(requireContext()))
+                true
+            }
             findPreference<Preference>("screen_reader")?.setOnPreferenceClickListener {
                 try { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) {}
                 true
@@ -398,7 +402,14 @@ class SettingsActivity : HkActivity() {
 
         private fun resetToDefaults() {
             val p = PreferenceManager.getDefaultSharedPreferences(requireContext())
-            p.edit().clear().apply()
+            // the look and the behaviour start afresh; the app's language and
+            // what the user has been shown already are not settings to undo
+            val lang = p.getString("app_lang", null)
+            val told = listOf("app_lang_chosen", "intro_done", "hold_tour_seen").filter { p.getBoolean(it, false) }
+            p.edit().clear().apply {
+                if (lang != null) putString("app_lang", lang)
+                for (k in told) putBoolean(k, true)
+            }.apply()
             try {
                 val text = requireContext().assets.open("default_settings.txt")
                     .bufferedReader().readText()

@@ -269,7 +269,7 @@ class WordStore(private val context: Context, private val langCode: String) {
         loaded = true
         try {
             val l = Lexicon.load(File(context.noBackupFilesDir, "lex"), langCode, LEXICON_VERSION) {
-                context.assets.open("dict/$langCode.lex.xz")
+                context.assets.open("dict/$langCode.kfp")
             }
             val sl = Slips(Layouts.byCode(langCode))
             lex = l; slips = sl; decoder = Decoder(l, sl)

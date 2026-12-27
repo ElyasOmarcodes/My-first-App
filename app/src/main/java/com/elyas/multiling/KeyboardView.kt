@@ -1196,6 +1196,40 @@ class KeyboardView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** Once: the control page introduces itself — hold a key to learn it. */
+    fun showTour() {
+        if (helpPopup != null || width == 0 || !isAttachedToWindow || !HoldTour.needed(context)) return
+        val c = context
+        val w = min(width - 12 * density, 420 * density).toInt()
+        // over the strip as well: there is a board to show inside
+        val h = (height - paddingBottom + 34 * density).toInt()
+        val box = android.widget.LinearLayout(c)
+        box.orientation = android.widget.LinearLayout.VERTICAL
+        box.background = KbChrome.flat(look.popup or (0xFF shl 24), 22 * density, androidx.core.graphics.ColorUtils.setAlphaComponent(look.onPopup, 0x22), density.toInt())
+        val q = (10 * density).toInt()
+        box.setPadding(q, q, q, q)
+        val tour = HoldTourView(c, look)
+        tour.onFirstDone = { HoldTour.seen(c) }
+        box.addView(tour, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+        box.addView(android.widget.TextView(c).apply {
+            setText(R.string.hold_ok)
+            typeface = Fonts.bold(c); textSize = 14f; gravity = Gravity.CENTER
+            setTextColor(look.onAccent)
+            background = KbChrome.ripple(KbChrome.shape(Fill(look.accent or (0xFF shl 24)), 17 * density), look.onAccent, 17 * density)
+            setOnClickListener { HoldTour.seen(c); dismissHelp() }
+        }, android.widget.LinearLayout.LayoutParams(-1, (34 * density).toInt()).apply { topMargin = (8 * density).toInt() })
+        val popup = PopupWindow(box, w, h, false)
+        popup.isClippingEnabled = false
+        popup.isTouchable = true
+        popup.animationStyle = android.R.style.Animation_Dialog
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        popup.showAtLocation(this, Gravity.NO_GRAVITY, loc[0] + (width - w) / 2, (loc[1] - 34 * density).toInt())
+        helpPopup = popup
+        menuDim = true
+        invalidate()
+    }
+
     private fun dismissHelp() {
         val p = helpPopup ?: return
         helpPopup = null

@@ -13,8 +13,8 @@ android {
     applicationId = "com.elyasomar.keyflux"
     minSdk = 24
     targetSdk = 36
-    versionCode = 68
-    versionName = "1.5.1"
+    versionCode = 69
+    versionName = "1.6.0"
     // the app ships Pashto (default), Farsi and English; keep exactly those
     // locales so androidx's other translations are trimmed from the APK.
     // NOTE: every locale we ship MUST be listed here or its values-* folder
@@ -51,6 +51,12 @@ android {
       signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
+
+  // notes from the libraries' builds, of no use on a phone
+  packaging { resources { excludes += setOf("kotlin/**", "**/*.kotlin_builtins", "kotlin-tooling-metadata.json",
+    "DebugProbesKt.bin", "META-INF/*.version", "META-INF/com/**", "/*.properties") } }
+  // the dictionaries are packed already
+  androidResources { noCompress += "kfp" }
 
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -96,8 +102,6 @@ dependencies {
   // Google Play in-app updates: a newer version on Play blocks the app until
   // it is installed (works through the Play Store app; no INTERNET needed)
   implementation(libs.play.app.update)
-  // pure-Java LZMA2 decoder for the .xz-compressed frequency dictionaries
-  implementation(libs.xz)
   // the colour wheel and brightness slider behind every "pick a colour"
   implementation(libs.color.picker)
 

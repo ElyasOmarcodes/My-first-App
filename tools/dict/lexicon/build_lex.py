@@ -1,6 +1,6 @@
 """Packs a language's word list and n-gram counts into the KFX2 file that Lexicon.kt reads.
 
-  python3 build_lex.py <lang> <dir> <out.lex.xz>
+  python3 build_lex.py <lang> <dir> <out.lex>
 
 <dir> holds, per language: <l>.dict3.tsv (word<TAB>count, the final list), <l>.vocab.txt (the word ids the
 n-gram counter used, id = line number), ng/<l>.bi and ng/<l>.tri (records u64 key, u32 count; key = a<<32|b,
@@ -123,10 +123,5 @@ body=struct.pack('<4sIIIIIIf',b'KFX2',N,len(flags),len(alpha),len(mv),len(hi),le
 body+=''.join(alpha).encode('utf-16-le')+bytes(label)+bytes(kids)+bytes(freq)+bytes(flags)
 body+=bytes(x>>16 for x in nodes)+bytes(x>>8&255 for x in nodes)+bytes(x&255 for x in nodes)
 body+=bytes(biN)+bytes(hi)+bytes(lo)+bytes(bp)+bytes(tn_)+bytes(th)+bytes(tl)+bytes(tp)
-F=[{'id':lzma.FILTER_LZMA2,'preset':9|lzma.PRESET_EXTREME,'lc':0,'lp':0,'pb':0,'dict_size':1<<23}]
-best=None
-for lc in (0,3):
-    F[0]['lc']=lc; x=lzma.compress(body,lzma.FORMAT_XZ,check=lzma.CHECK_CRC32,filters=F)
-    if best is None or len(x)<len(best): best=x
-open(OUT,'wb').write(best)
-print(l,'words',n,'nodes',N,'letters',len(alpha),'pairs',len(hi),'triples',len(th),'raw',len(body),'xz',len(best),'flags',collections.Counter(flags))
+open(OUT,'wb').write(body)   # then: lexpack p
+print(l,'words',n,'nodes',N,'letters',len(alpha),'pairs',len(hi),'triples',len(th),'raw',len(body),'flags',collections.Counter(flags))

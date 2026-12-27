@@ -10,15 +10,13 @@ import android.widget.TextView
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import org.tukaani.xz.XZInputStream
 
 /**
  * The complete emoji catalogue (every emoji in the Unicode standard, ~3500
- * counting skin tones) lives in `assets/emoji.txt.xz` — LZMA2-compressed so
- * it costs the APK ~43 KB instead of ~190 KB. It is decoded once, lazily, the
- * first time the emoji panel or emoji search is opened.
+ * counting skin tones) lives in `assets/emoji.txt` (~54 KB inside the APK). It is
+ * read once, lazily, the first time the emoji panel or emoji search is opened.
  *
- * Line format inside the archive:
+ * Line format:
  *     `<0x01><tabEmoji>`              starts a category
  *     `<emoji>\t<tags>`                an entry
  *     `<emoji>\t<tags>\t<v1 v2 …>`     an entry whose long-press offers the
@@ -50,7 +48,7 @@ object EmojiData {
         val variants = HashMap<String, List<String>>()
         val tags = LinkedHashMap<String, String>()
         try {
-            XZInputStream(context.assets.open("emoji.txt.xz"))
+            context.assets.open("emoji.txt")
                 .bufferedReader().forEachLine { line ->
                     if (line.isEmpty()) return@forEachLine
                     if (line[0] == CAT_MARK) {

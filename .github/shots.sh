@@ -48,7 +48,8 @@ open IntroActivity
 shot 00a_intro_welcome 3
 adb shell input swipe 150 1300 950 1300 120;   shot 00b_intro_language 1.5
 adb shell input swipe 150 1300 950 1300 120;   shot 00c_intro_features 1.5
-adb shell input swipe 150 1300 950 1300 120;   shot 00d_intro_setup 1.5
+adb shell input swipe 150 1300 950 1300 120;   shot 00d_intro_hold 9
+adb shell input swipe 150 1300 950 1300 120;   shot 00e_intro_setup 1.5
 
 # ---- from here on: language chosen (Pashto), everything else default
 cat > /tmp/prefs.xml <<EOF
@@ -57,6 +58,7 @@ cat > /tmp/prefs.xml <<EOF
     <string name="app_lang">ps</string>
     <boolean name="app_lang_chosen" value="true" />
     <boolean name="intro_done" value="true" />
+    <boolean name="hold_tour_seen" value="true" />
 </map>
 EOF
 adb shell am force-stop "$PKG"

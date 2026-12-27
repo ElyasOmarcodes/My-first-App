@@ -451,4 +451,14 @@
     <string name="a11y_hold_help">راهنما</string>
     <string name="a11y_hold_menu">منو</string>
     <string name="a11y_hold_more">حروف دیگر</string>
+
+    <!-- hold a key to learn what it does -->
+    <string name="hold_title">کار دکمه‌ای را نمی‌دانید؟</string>
+    <string name="hold_sub">در صفحهٔ کنترل، دکمه را نگه دارید؛ کیبورد کار آن را با یک نمونهٔ زنده نشان می‌دهد.</string>
+    <string name="hold_ask">این دکمه چه می‌کند؟</string>
+    <string name="hold_do">آن را نگه دارید…</string>
+    <string name="hold_see">نمونه را ببینید</string>
+    <string name="pref_hold_lesson">آموزش کار دکمه‌ها</string>
+    <string name="pref_hold_lesson_sum">ببینید چگونه با نگه داشتن یک دکمه کار آن را یاد بگیرید</string>
+    <string name="hold_ok">فهمیدم</string>
 </resources>

@@ -450,4 +450,14 @@
     <string name="a11y_hold_help">لارښوونه</string>
     <string name="a11y_hold_menu">مېنو</string>
     <string name="a11y_hold_more">نور توري</string>
+
+    <!-- hold a key to learn what it does -->
+    <string name="hold_title">پر بټنه نه پوهېږئ؟</string>
+    <string name="hold_sub">په کنټرول پاڼه کې بټنه اوږده ونیسئ؛ کیبورډ به یې کار درته په ژوندۍ بېلګه وښيي.</string>
+    <string name="hold_ask">دا بټنه څه کوي؟</string>
+    <string name="hold_do">اوږده یې ونیسئ…</string>
+    <string name="hold_see">بېلګه یې وګورئ</string>
+    <string name="pref_hold_lesson">د بټنو د کار ښودنه</string>
+    <string name="pref_hold_lesson_sum">وګورئ چې د یوې بټنې په اوږده نیولو یې کار څنګه زده کېږي</string>
+    <string name="hold_ok">پوه شوم</string>
 </resources>

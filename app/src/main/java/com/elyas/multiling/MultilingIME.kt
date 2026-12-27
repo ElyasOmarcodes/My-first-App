@@ -234,6 +234,10 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         mode = to
         rebuildKeyboard()
         updateSuggestions()
+        // the first visit: how to find out what a key does
+        if (to == Mode.EDIT && HoldTour.needed(this)) keyboardView?.let { v ->
+            v.postDelayed({ if (mode == Mode.EDIT) v.showTour() }, 350)
+        }
     }
 
     /** Back to the layout this page was opened from. */
@@ -1388,8 +1392,11 @@ class MultilingIME : InputMethodService(), KeyboardView.Listener {
         val clips = clipboardStore()
         if (toLoad.isNotEmpty()) {
             Thread {
-                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
                 for ((i, s) in toLoad.withIndex()) {
+                    // unpacking the language on screen, once after an update,
+                    // is a second or two of work somebody is waiting for
+                    android.os.Process.setThreadPriority(if (i == 0) android.os.Process.THREAD_PRIORITY_LESS_FAVORABLE * 4
+                        else android.os.Process.THREAD_PRIORITY_BACKGROUND)
                     try { s.preload() } catch (_: Exception) {}
                     if (i == 0) try { clips.preload() } catch (_: Exception) {}
                 }

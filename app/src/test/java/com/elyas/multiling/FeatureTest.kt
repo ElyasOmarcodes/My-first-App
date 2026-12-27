@@ -334,4 +334,30 @@ class FeatureTest {
         assertTrue("moves in steps, one way: $path", path.zipWithNext().all { (p, q) -> q <= p } && path.count { it > 1f && it < was - 1f } >= 3)
         idle(1000); assertEquals(0f, board.x, 0.5f); assertEquals(1f, board.scaleX, 0.001f)
     }
+
+    /** Somebody who updates gets the lesson about holding a key, once, and
+     *  cannot pass it before it has shown one key. */
+    @Test fun holdLessonIsSeenOnceByEveryone() {
+        val c = RuntimeEnvironment.getApplication()
+        val p = androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)
+        p.edit().clear().putString("app_lang", "ps").putBoolean("app_lang_chosen", true).putBoolean("intro_done", true).commit()
+        assertTrue("an update shows it", IntroActivity.needed(c))
+        val a = org.robolectric.Robolectric.buildActivity(IntroActivity::class.java).setup().get()
+        val next = a.findViewById<android.view.View>(R.id.intro_next)
+        assertEquals(android.view.View.VISIBLE, a.findViewById<android.view.View>(R.id.page_hold).visibility)
+        assertEquals(android.view.View.GONE, a.findViewById<android.view.View>(R.id.page_welcome).visibility)
+        assertFalse("not before the example", next.isEnabled)
+        val tour = (a.findViewById<android.view.ViewGroup>(R.id.hold_stage)).getChildAt(0) as HoldTourView
+        val b = android.graphics.Bitmap.createBitmap(400, 300, android.graphics.Bitmap.Config.ARGB_8888)
+        tour.at = 1000; tour.draw(android.graphics.Canvas(b))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(HoldTour.needed(c))
+        tour.at = 12000; tour.draw(android.graphics.Canvas(b))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(next.isEnabled)
+        assertFalse(HoldTour.needed(c))
+        next.performClick()
+        assertTrue(a.isFinishing)
+        assertFalse("and never again", IntroActivity.needed(c))
+    }
 }
